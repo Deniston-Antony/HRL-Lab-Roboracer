@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LamaRRacing project overview</title>
+<meta name="claude:search" content="Overview of a student team's autonomous 1:10 race car project for a university racing lab: what the car must do, the software pipeline from LiDAR to steering, who builds which part with hours, a ten-week timeline with a midterm, a final demo and milestones and the current status. Dark title band with a simulator video, orange accents, light and dark themes. Also a project site, team wiki or F1TENTH project page.">
+<script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="band top"><div class="wrap">
+<a class="brand" href="index.html"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="7" fill="#ec7a34"/><path d="M5 19c4-9 10-12 15-11" stroke="#111827" stroke-width="2.6" fill="none" stroke-linecap="round"/><circle cx="20" cy="8" r="2.6" fill="#111827"/></svg>LamaRRacing</a>
+<nav aria-label="Pages"><a href="index.html" aria-current="page">Overview</a><a href="plan.html">Plan</a><a href="tasks.html">Deniston's tasks</a><a href="week1.html">Week 1 build</a><a href="run.html">Run it</a><a href="report.html">December report</a></nav>
+<button id="theme" type="button"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg><span>Dark theme</span></button>
+</div></header>
+
+<main>
+<section class="band hero">
+<div class="wrap split">
+<div>
+<p class="kick">Uni Bonn Racing Lab · Roboracer (F1TENTH) final project · Track B</p>
+<h1>A 1:10 race car that drives with MPC and tunes itself in the sim</h1>
+<p class="lead">Three of us are building the software for an autonomous race car. A model predictive controller (MPC) drives it, an autotuner finds its parameters in the simulator, and a tracker and a planner bring it past the other team's car. In the simulator it now races without contact. Next comes the real car.</p>
+<div class="figs three">
+<div><b>30 of 30</b><span>races of 10 laps in the simulator, with an opponent and two boxes, no contact</span></div>
+<div><b>Mon 11 Jan</b><span>midterm: autotuned against hand-tuned</span></div>
+<div><b>Fri 19 Feb</b><span>final demo on the real car</span></div>
+</div>
+<p style="margin:22px 0 0"><a href="report.html">December report: what was built, how it works, what was measured</a></p>
+</div>
+<figure class="media">
+<video src="media/dec_race.mp4" poster="media/dec_race.jpg" autoplay muted loop playsinline controls preload="metadata" aria-label="Simulator video: our car follows a slower opponent on the lab track, passes it and drives around two boxes"></video>
+<figcaption>Simulator, lab track, recorded 31 Dec 2026. Blue: our car with the MPC. Orange: the opponent. White: the path of the planner. The boxes are not in the map, the car has to see them.</figcaption>
+</figure>
+</div>
+</section>
+
+<nav class="band" aria-label="Sections" style="padding-block:4px;border-bottom:1px solid var(--line)"><div class="wrap scroll" style="display:flex;gap:24px;white-space:nowrap">
+<a href="#pipeline" style="padding:12px 0">How the car works</a><a href="#team" style="padding:12px 0">Who builds what</a><a href="#timeline" style="padding:12px 0">Timeline</a><a href="#status" style="padding:12px 0">Status</a>
+</div></nav>
+
+<section id="pipeline" class="band">
+<div class="wrap">
+<h2>One chain from the LiDAR scan to the steering, and a watchdog beside it</h2>
+<p class="intro">Each LiDAR scan becomes boxes, the boxes become tracked obstacles. The planner finds a way around them, or says who to stay behind, and the MPC turns that into speed and steering. If the MPC fails, the fallback drives in the next tick. A health monitor looks for the failures that the controller cannot see itself. On the laptop the autotuner and the tests drive the same software, with a simulated car that reacts like a real one.</p>
+<div class="scroll"><div id="d-arch"></div></div>
+<ul class="key"><li><i class="me"></i>built by Deniston</li><li><i></i>shared: Shan's or the stack's node, large parts new from Deniston</li><li><i class="team"></i>built by Riyaz or Shan, small changes from Deniston</li><li><i class="lab"></i>from the lab's stack</li></ul>
+<p style="margin-top:18px">Why there are two controllers and how each part works: <a href="report.html#system">December report, section 3</a>.</p>
+
+<h3>The topics the parts agree on</h3>
+<div class="tw"><table class="stack">
+<thead><tr><th>Topic</th><th>Message</th><th>From → to</th></tr></thead>
+<tbody>
+<tr><td><code>/scan</code></td><td>LaserScan, 40 Hz</td><td>LiDAR → detector, fallback, health monitor</td></tr>
+<tr><td><code>/car_state/odom</code>, <code>/car_state/frenet/odom</code></td><td>Odometry; Frenet: x = s along the raceline, y = d to the left</td><td>state estimation → every node</td></tr>
+<tr><td><code>/global_waypoints</code></td><td>WpntArray: x, y, s, speed, curvature, track widths</td><td>raceline publisher → every node</td></tr>
+<tr><td><code>/perception/obstacles</code></td><td>ObstacleArray: s, d, vs, vd, is_static</td><td>tracker → planner, MPC, health monitor</td></tr>
+<tr><td><code>/planner/avoidance/otwpnts</code></td><td>OTWpntArray: the path around the obstacles</td><td>planner → MPC, health monitor</td></tr>
+<tr><td><code>/controller/cmd</code></td><td>ControllerCmd: enabled, fallback</td><td>state machine → controller</td></tr>
+<tr><td><code>/controller/request_fallback</code></td><td>Bool</td><td>health monitor → controller</td></tr>
+<tr><td><code>/controller/status</code></td><td>DiagnosticArray: who drives, solve time</td><td>controller → health monitor, report</td></tr>
+<tr><td><code>/drive</code></td><td>AckermannDriveStamped: speed, steering angle</td><td>MPC or fallback → mux → VESC</td></tr>
+<tr><td><code>/health/scan_fit</code></td><td>Float32: how much of the scan fits the map</td><td>health monitor → recording</td></tr>
+<tr><td>Debug markers</td><td>MarkerArray: detections, tracks, planned path, prediction of the MPC</td><td>each node → RViz</td></tr>
+<tr><td><code>/teleop</code></td><td>AckermannDriveStamped from the joystick (LB held)</td><td>joystick → mux, wins over <code>/drive</code></td></tr>
+</tbody></table></div>
+</div>
+</section>
+
+<section id="team" class="band alt">
+<div class="wrap">
+<h2>Each of us owns one part of the chain</h2>
+<p class="intro">Hours are planning estimates from the plan updated on 15 Dec: own work plus 66–91 h each of shared work (integration, track sessions, midterm and final slides, the day-before drill, report and meetings).</p>
+<div class="grid3">
+<div class="card"><h3>Riyaz</h3><p class="who">MPC and control</p>
+<ul class="pl"><li>Kinematic MPC in Frenet coordinates, acados, 60 Hz, plans 1 s ahead</li><li>Limits for walls and obstacles, follows the path of the planner, stays behind when there is no way past</li><li>Optional after M4: dynamic MPC with tyre data</li></ul></div>
+<div class="card"><h3>Shan</h3><p class="who">Perception, opponent tracking, planner</p>
+<ul class="pl"><li>LiDAR perception: boxes out of every scan, markers in RViz</li><li>Opponent tracker: Kalman filter on s, d, vs, vd with a 1 s prediction (the Track B extra module)</li><li>Avoidance planner and the first version of the fallback</li></ul></div>
+<div class="card"><h3>Deniston</h3><p class="who">Autotuner, tests, tools, fallback</p>
+<ul class="pl"><li>Autotuner: Bayesian optimisation over any controller's parameters in the simulator</li><li>Tests: 60 quick races per minute, races and injected faults with all nodes</li><li>Tools: recording, reports, measurements, launch, deploy, health monitor</li><li>Fallback and hand-over, and the path search of the planner</li></ul>
+<p><a href="tasks.html">All 22 tasks →</a></p></div>
+</div>
+<div class="bars" role="img" aria-label="Hours per person, midpoint and range: Riyaz 220 hours (186 to 254), Shan 177 hours (146 to 209), Deniston 218 hours (181 to 256).">
+<div class="lbl"><b>Riyaz</b><span>MPC, planner (shared)</span></div>
+<div><p>220 h (186–254)</p><div class="bar"><i class="range" style="left:62%;width:22.7%"></i><u style="left:73.3%"></u></div></div>
+<div class="lbl"><b>Shan</b><span>perception, tracking, planner (shared)</span></div>
+<div><p>177 h (146–209)</p><div class="bar"><i class="range" style="left:48.7%;width:21%"></i><u style="left:59%"></u></div></div>
+<div class="lbl"><b>Deniston</b><span>autotuner, tools, FTG</span></div>
+<div><p>218 h (181–256)</p><div class="bar"><i class="range" style="left:60.3%;width:25%"></i><u style="left:72.7%"></u></div></div>
+</div>
+<p style="font-size:14px;color:var(--mute)">Scale 0–300 h. Shaded: the range; tick: the midpoint.</p>
+<p class="note"><b>Open:</b> the branch <code>deniston</code> also changes Riyaz's and Shan's packages, so that races with boxes and an opponent end without contact. Both still have to look at these changes. They are listed with the reason in <code>CHANGES_deniston.md</code>.</p>
+</div>
+</section>
+
+<section id="timeline" class="band">
+<div class="wrap">
+<h2>Ten weeks, with the midterm on 11 January and the demo on 19 February</h2>
+<div class="scroll">
+<div class="gantt" role="img" aria-label="Timeline from 14 December to 19 February. Team phases: car check and first rosbags in week 1, with the car on Friday only; sim foundations in the holiday weeks 2 and 3, car access uncertain; MPC in the sim and midterm preparation in week 4; MPC on the car and head-to-head in the sim in weeks 5 and 6; speed ladder and obstacles on the car in weeks 7 and 8; drill and code freeze in week 9; buffer and the final demo in week 10. Milestones: M1 in week 1, M2 and the midterm at the end of week 4, M3 at the end of week 6, M4 at the end of week 8, freeze in week 9, demo in week 10.">
+<div class="hol" style="grid-area:2/3/6/5"></div>
+<div style="grid-area:1/1/2/2"></div>
+<div class="wk" style="grid-area:1/2/2/3"><b>W1</b>14–20 Dec</div>
+<div class="wk" style="grid-area:1/3/2/4"><b>W2</b>21–27 Dec</div>
+<div class="wk now" style="grid-area:1/4/2/5"><b>W3 · now</b>28 Dec–3 Jan</div>
+<div class="wk" style="grid-area:1/5/2/6"><b>W4</b>4–10 Jan</div>
+<div class="wk" style="grid-area:1/6/2/7"><b>W5</b>11–17 Jan</div>
+<div class="wk" style="grid-area:1/7/2/8"><b>W6</b>18–24 Jan</div>
+<div class="wk" style="grid-area:1/8/2/9"><b>W7</b>25–31 Jan</div>
+<div class="wk" style="grid-area:1/9/2/10"><b>W8</b>1–7 Feb</div>
+<div class="wk" style="grid-area:1/10/2/11"><b>W9</b>8–14 Feb</div>
+<div class="wk" style="grid-area:1/11/2/12"><b>W10</b>15–19 Feb</div>
+<div class="lb" style="grid-area:2/1/3/2">Team</div>
+<div class="ph" style="grid-area:2/2/3/3">Car check, first rosbags</div>
+<div class="ph" style="grid-area:2/3/3/5">Sim foundations (holidays)</div>
+<div class="ph" style="grid-area:2/5/3/6">MPC in sim, midterm prep</div>
+<div class="ph" style="grid-area:2/6/3/8">MPC on the car, head-to-head in sim</div>
+<div class="ph" style="grid-area:2/8/3/10">Speed ladder, obstacles on the car</div>
+<div class="ph" style="grid-area:2/10/3/11">Drill, freeze</div>
+<div class="ph" style="grid-area:2/11/3/12">Buffer, demo</div>
+<div class="lb" style="grid-area:3/1/4/2">Deniston</div>
+<div class="ph me" style="grid-area:3/2/4/3">Car check, measure car, launch file, tuner skeleton</div>
+<div class="ph me" style="grid-area:3/3/4/5">Autotuner end to end, sim like the car, FTG on the real LiDAR</div>
+<div class="ph me" style="grid-area:3/5/4/6">Autotuned vs hand-tuned, midterm slides</div>
+<div class="ph me" style="grid-area:3/6/4/8">MPC tuning, FTG hand-over, launch, test scenarios</div>
+<div class="ph me" style="grid-area:3/8/4/10">Parallel sims, tracker eval, health monitor, session reports</div>
+<div class="ph me" style="grid-area:3/10/4/11">Day-before pipeline, study figures</div>
+<div class="ph me" style="grid-area:3/11/4/12">Buffer</div>
+<div class="lb" style="grid-area:4/1/5/2;font-weight:400;font-size:13px;color:var(--mute)">car on track</div>
+<div style="grid-area:4/2/5/3;height:8px;border-radius:4px;background:var(--acc);align-self:center;justify-self:end;width:32%"></div>
+<div style="grid-area:4/3/5/5;height:10px;border-radius:5px;border:2px dashed var(--acc);align-self:center"></div>
+<div style="grid-area:4/5/5/12;height:8px;border-radius:4px;background:var(--acc);align-self:center"></div>
+<div class="lb" style="grid-area:5/1/6/2;font-weight:400;font-size:13px;color:var(--mute)">milestones</div>
+<div class="ms" style="grid-area:5/2/6/3">M1</div><div class="ms" style="grid-area:5/5/6/6;white-space:nowrap">M2 · midterm</div><div class="ms" style="grid-area:5/7/6/8">M3</div><div class="ms" style="grid-area:5/9/6/10">M4</div><div class="ms" style="grid-area:5/10/6/11">freeze</div><div class="ms" style="grid-area:5/11/6/12">demo</div>
+</div>
+</div>
+<p style="font-size:14px;color:var(--mute)">Solid orange: the car on the track; the short strip in week 1 is Friday 18 Dec only. Dashed: holiday weeks, when access with our key is possible but not confirmed. Hatched: the holidays. The bars show the plan of 15 December.</p>
+<div class="tw"><table class="stack">
+<thead><tr><th>Milestone</th><th>Date</th><th>Done when</th><th>State on 31 December</th></tr></thead>
+<tbody>
+<tr><td>M1</td><td>Fri 18–Sun 20 Dec</td><td>The car drives and its sensors work; first rosbags recorded; pure pursuit committed.</td><td><span class="chip car">needs the car</span> pure pursuit is ready</td></tr>
+<tr><td>M2, midterm</td><td>Mon 11 Jan</td><td>The MPC drives 10 clean laps in the sim; tracker error measured; autotuner shown working.</td><td><span class="chip done">reached in the sim</span></td></tr>
+<tr><td>M3</td><td>24 Jan</td><td>In the sim, 10 laps with a slower opponent and two boxes, no contact in 5 runs; on the car, the MPC drives 10 laps at 50–60 % speed.</td><td><span class="chip done">races reached</span> <span class="chip car">needs the car</span></td></tr>
+<tr><td>M4</td><td>7 Feb</td><td>Race-ready: 10 consistent laps on the car at target speed, static avoidance on the car, moving avoidance at low speed.</td><td><span class="chip car">needs the car</span></td></tr>
+<tr><td>Freeze</td><td>14 Feb</td><td>After the freeze only parameters change.</td><td></td></tr>
+<tr><td>Demo</td><td>Fri 19 Feb</td><td>Final real-car demo.</td><td></td></tr>
+</tbody></table></div>
+<p class="note"><b>Decision points.</b> 3 Jan: settled. acados works, so the MPC stays and nobody has to switch to MPPI. 31 Jan: if the MPC can't drive 10 consistent laps on the car at 70 % speed or more, stop adding features and spend week 8 on consistency. Details on the <a href="plan.html#weeks">plan</a>.</p>
+</div>
+</section>
+
+<section id="status" class="band alt">
+<div class="wrap">
+<h2>State on 31 December: it races in the simulator, now it needs the car</h2>
+<p class="intro">Everything below runs in the simulator, with a simulated car that reacts like the real one. Nothing of it has been on the real car yet.</p>
+<div class="chart"><h3>Share of runs that end well, before and after the changes</h3><p class="sub">Ends well: no contact, not stuck. “Before” is the merged state of 28 December. How it was tested: <a href="report.html#tests">report, section 11</a></p><div id="c-before"></div></div>
+<div class="tw" style="margin-top:20px"><table class="stack">
+<thead><tr><th>Part</th><th>What it can do</th><th>State</th></tr></thead>
+<tbody>
+<tr><td><a href="report.html#mpc">MPC</a></td><td>drives with 60 commands per second at up to 2 m/s, one solution takes 0.3 ms</td><td><span class="chip done">in the sim</span></td></tr>
+<tr><td><a href="report.html#perception">Perception and tracker</a></td><td>finds the opponent in 98.1 % of the scans, wrong by 1.3 cm along and 1.8 cm across the track</td><td><span class="chip done">in the sim</span></td></tr>
+<tr><td><a href="report.html#planner">Planner</a></td><td>puts the opponent and the boxes into one plan: 30 of 30 races without contact, 64 overtakes</td><td><span class="chip done">in the sim</span></td></tr>
+<tr><td><a href="report.html#fallback">Fallback and health monitor</a></td><td>141 injected faults, no contact. The fallback drives 20 to 57 ms after the MPC breaks</td><td><span class="chip done">in the sim</span></td></tr>
+<tr><td><a href="report.html#tuner">Autotuner</a></td><td>60 trials in 15 minutes. Pure pursuit: 8.30 → 7.54 s per lap (9 %)</td><td><span class="chip done">in the sim</span></td></tr>
+<tr><td><a href="report.html#tools">Tools for the car</a></td><td>launch, checklist, measurements, speed ladder, recording, report, deploy</td><td><span class="chip done">tried in the sim</span> <span class="chip car">car next</span></td></tr>
+</tbody></table></div>
+<div class="next"><a href="report.html">December report</a><a class="ghost" href="report.pdf">The report as a PDF</a><a class="ghost" href="run.html">Run it yourself</a></div>
+</div>
+</section>
+</main>
+
+<footer class="band"><div class="wrap">
+<p>LamaRRacing · Uni Bonn Racing Lab, winter term 2026/27 · Riyaz, Shan and Deniston. Built on the lab's <code>racinglab_ws26_msd</code> stack (ROS 2 Humble, f1tenth_gym). State of 31 December 2026. The video and all results are from the simulator, nothing has been tested on the real car yet.</p>
+</div></footer>
+<script src="data/report-data.js"></script>
+<script src="assets/site.js"></script>
+<script src="assets/report.js"></script>
+</body>
+</html>

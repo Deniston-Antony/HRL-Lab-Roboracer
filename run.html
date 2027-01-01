@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Run the real_car package</title>
+<meta name="claude:search" content="Step-by-step run guide for a race car team's ROS 2 package: build it in a Docker container, try it in the simulator, test and tune it, deploy to the car, check sensors, measure steering, delay and braking, drive with the MPC at half speed and read the report, with copyable commands, a pre-run checklist and a troubleshooting table. Light and dark themes. Also a how-to, runbook or quick-start guide.">
+<script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="band top"><div class="wrap">
+<a class="brand" href="index.html"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="7" fill="#ec7a34"/><path d="M5 19c4-9 10-12 15-11" stroke="#111827" stroke-width="2.6" fill="none" stroke-linecap="round"/><circle cx="20" cy="8" r="2.6" fill="#111827"/></svg>LamaRRacing</a>
+<nav aria-label="Pages"><a href="index.html">Overview</a><a href="plan.html">Plan</a><a href="tasks.html">Deniston's tasks</a><a href="week1.html">Week 1 build</a><a href="run.html" aria-current="page">Run it</a><a href="report.html">December report</a></nav>
+<button id="theme" type="button"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg><span>Dark theme</span></button>
+</div></header>
+
+<main>
+<section class="band hero">
+<div class="wrap">
+<p class="kick">Run guide · real_car package · 31 December 2026</p>
+<h1>From the first build to a race on the real car</h1>
+<p class="lead">One script on the laptop starts everything: <code>rc.sh</code>. First watch it drive in the simulator, then go to the car step by step: check, measure, drive at 50 %. The commands are run in the folder <code>real_car/</code>, with the lab's <code>larace_lab</code> container running. On the car nothing of this has been tried yet.</p>
+<div class="figs">
+<div><b>RB</b><span>hold: the car drives by itself. Release: it stops after 2 s</span></div>
+<div><b>LB</b><span>hold: you drive. With the sticks in the middle the car stops at once</span></div>
+<div><b>RT</b><span>emergency stop</span></div>
+</div>
+</div>
+</section>
+
+<nav class="band" aria-label="Sections" style="padding-block:4px;border-bottom:1px solid var(--line)"><div class="wrap scroll" style="display:flex;gap:24px;white-space:nowrap">
+<a href="#laptop" style="padding:12px 0">On the laptop</a><a href="#track" style="padding:12px 0">At the track</a><a href="#before" style="padding:12px 0">Before every run</a><a href="#race" style="padding:12px 0">Day before a race</a><a href="#trouble" style="padding:12px 0">When something doesn't work</a>
+</div></nav>
+
+<section class="band" id="laptop">
+<div class="wrap">
+<h2>On the laptop: build, watch, test, tune</h2>
+<p class="intro">You need the branch <code>deniston</code> of the stack repo, and acados in the stack folder (Riyaz's guide, version <code>346d5a8ac</code>). <code>./rc.sh</code> without arguments lists all commands. It uses <code>ROS_DOMAIN_ID</code> 42, the tuner and the tests use 43 to 48. The cars have 5 and 6, so a simulator never talks to a car.</p>
+<ol class="steps">
+<li><h3>Build</h3>
+<p>Once, and again after every change in <code>real_car</code>.</p>
+<pre><code>cd real_car
+./rc.sh build</code></pre></li>
+
+<li><h3>Watch it drive</h3>
+<p>Each command opens the simulator with RViz. Ctrl+C ends it.</p>
+<pre><code>./rc.sh mpc     # the MPC alone on the lab track
+./rc.sh race    # with an opponent, perception and planner
+./rc.sh sim     # pure pursuit on avz2</code></pre>
+<p>With boxes on the track. Only the simulator knows them, our car has to see them. The opponent drives left of the raceline and ignores boxes, so put them on the right (negative second number):</p>
+<pre><code>./rc.sh run scenario lab_ws26 5:-0.2 15:-0.2
+./rc.sh race sim_map:='~/ws/data/scenarios/lab_ws26_boxes.yaml'</code></pre></li>
+
+<li><h3>Test a change in the code</h3>
+<p>The first three take about a minute each and need no simulator. <code>./rc.sh test</code> runs everything.</p>
+<pre><code>./rc.sh run quick_race                      # 60 races, every one with another car
+./rc.sh run quick_race --fail               # the MPC fails again and again, the fallback takes over
+./rc.sh run quick_race --ftg                # the fallback alone
+./rc.sh run quick_race --only 13 --watch    # one race again, step by step
+./rc.sh test                                # all tests, 20 minutes</code></pre></li>
+
+<li><h3>Tune</h3>
+<p>The tuner starts its own six simulators, so no other terminal is needed. Ctrl+C stops it and prints the best values so far. Never on the car: it puts the car back to the start again and again.</p>
+<pre><code>./rc.sh tune                                              # pure pursuit on avz2, 15 minutes
+./rc.sh tune autotune_mpc.yaml                            # MPC, 23 minutes
+./rc.sh tune autotune_ftg.yaml                            # fallback, 29 minutes
+./rc.sh run plot_study '~/ws/data/autotune/&lt;study&gt;.db'    # the figures</code></pre>
+<p>Edit the ranges in <code>config/autotune*.yaml</code>: <code>[low, high]</code> is tuned, a single number is fixed.</p></li>
+
+<li><h3>Record and look at it</h3>
+<pre><code>./rc.sh run record test1                     # second terminal, until Ctrl+C
+./rc.sh run report '~/ws/data/bags/&lt;bag&gt;'    # laps, distance, solver, tracker as a PDF</code></pre>
+<p><code>~/ws/data</code> in the container is <code>02_RacingLab/cache/larace_lab/data</code> on the laptop.</p></li>
+</ol>
+<p class="note"><b>One thing at a time:</b> tuner, race tests and quick races each use all cores of the laptop. Two of them at once make the lap times wrong.</p>
+</div>
+</section>
+
+<section class="band alt" id="track">
+<div class="wrap">
+<h2>At the track: six steps to the first laps</h2>
+<div class="scroll"><div id="d-day"></div></div>
+<ol class="steps" style="margin-top:20px">
+<li><h3>Copy the stack to the car</h3>
+<p>It builds here, copies the stack with <code>lab deploy</code> and builds on the car. acados goes along, so the car needs no internet. The first time copies 400 MB.</p>
+<pre><code>DRY=1 ./rc.sh deploy vettel    # only prints what it would do
+./rc.sh deploy vettel</code></pre></li>
+
+<li><h3>Start and check, wheels off the ground</h3>
+<p>On the car use <code>tmux</code>: one pane for the launch, one for the tools. <code>controller:=none</code> starts sensors, localization and teleop, nothing drives by itself.</p>
+<pre><code>lab ssh vettel                                           # then: labmain, tmux
+lab select_map lab_ws26
+ros2 launch real_car team_launch.xml controller:=none    # pane 1
+ros2 run real_car car_check --teleop                     # pane 2: hold LB, move both sticks
+ros2 run real_car car_check                              # everything else. All lines must say ok</code></pre>
+<p>RViz on the laptop: <code>lab select_car vettel</code>, <code>lab sim_mode false</code>, <code>lab rviz tt</code>. Set the start pose there with “2D Pose Estimate” before the second check.</p></li>
+
+<li><h3>Measure the car</h3>
+<p>Once per car, and after changes on the chassis. Hold RB: it drives. Release: it brakes. Don't touch LB meanwhile.</p>
+<pre><code>ros2 run real_car measure --ros-args -p mode:=circle -p steer:=0.3 -p speed:=0.8    # also 0.0, ±0.1, ±0.2, ±0.4, 0.5
+ros2 run real_car measure --ros-args -p mode:=delay -p speed:=1.0
+ros2 run real_car measure --ros-args -p mode:=brake -p speed:=2.0
+ros2 run real_car record first                                                      # one minute of driving is enough
+ros2 run real_car fit_car ~/ws/data/bags/&lt;bag&gt;                                      # finds delay, servo, steering, braking in it</code></pre>
+<p>How wide is the car with everything that sticks out? Take a tape measure. Where each value goes is in the table below.</p></li>
+
+<li><h3>Look at the fallback, then tune again</h3>
+<p>On the laptop, with the recording from the car. Does the fallback take the right gaps? Does its steering jump? Do beams hit the car itself?</p>
+<pre><code>./rc.sh run ftg_view '~/ws/data/bags/&lt;bag&gt;'
+./rc.sh run quick_race --car      # with the settings of the car
+./rc.sh tune autotune_mpc.yaml    # the simulated car now reacts like ours</code></pre></li>
+
+<li><h3>Drive</h3>
+<p>The launch starts at 50 % speed. The fallback drives 0.7 m/s.</p>
+<pre><code>ros2 launch real_car team_launch.xml    # pane 1: MPC alone. race:=true with opponent and boxes
+ros2 run real_car record vettel_50      # pane 2
+ros2 run real_car speed +               # pane 3: 10 % more after 3 clean laps</code></pre></li>
+
+<li><h3>Look at it</h3>
+<p>On the laptop, after copying the bag. With motion capture add <code>--car /vrpn_mocap/Vettel/pose --opponent /vrpn_mocap/Rosberg/pose</code>.</p>
+<pre><code>./rc.sh run report '~/ws/data/bags/&lt;bag&gt;'</code></pre></li>
+</ol>
+<h3>Where the measured values go</h3>
+<div class="tw"><table class="stack">
+<thead><tr><th>Value</th><th>Goes to</th></tr></thead>
+<tbody>
+<tr><td>Width with everything that sticks out</td><td><code>config/car.yaml</code>, four values. The opponent: <code>detector_car.yaml</code> of <code>obstacle_perception</code></td></tr>
+<tr><td>All values of <code>fit_car</code></td><td><code>config/car_model.yaml</code>, and with ± 30 % into <code>config/worlds.yaml</code></td></tr>
+<tr><td>Delay of <code>fit_car</code> + 0.03 s</td><td><code>kinematic_mpc.delay</code> and <code>ftg.delay</code> in <code>config/car.yaml</code></td></tr>
+<tr><td>Steering offset (<code>fit_car</code> prints the correction)</td><td><code>steering_angle_to_servo_offset</code> in <code>core/config/&lt;car&gt;/vesc.yaml</code>. Do this one: a car that pulls to one side by 0.02 rad drives up to 15 cm beside its line, one that drives straight 8 cm</td></tr>
+<tr><td>Wheelbase that <code>fit_car</code> prints</td><td><code>ftg.wheelbase</code> in <code>config/car.yaml</code>, <code>kinematic_mpc.wheelbase</code> in <code>core/config/&lt;car&gt;/controller.yaml</code></td></tr>
+<tr><td>Largest steering command that still changes the circle</td><td><code>kinematic_mpc.delta_max</code> and <code>ftg.max_steer</code> in <code>config/car.yaml</code>, <code>max_steer</code> in <code>config/pp.yaml</code></td></tr>
+<tr><td>Braking</td><td><code>raceline --brake &lt;value&gt;</code></td></tr>
+</tbody></table></div>
+</div>
+</section>
+
+<section class="band" id="before">
+<div class="wrap">
+<h2>Before every run on the car</h2>
+<p class="intro"><code>car_check</code> looks at the first six by itself and says <code>ok</code> or <code>BAD</code>. The last three are for people.</p>
+<div class="tw"><table class="stack">
+<thead><tr><th>Check</th><th>How</th></tr></thead>
+<tbody>
+<tr><td>Sensors</td><td><code>car_check</code>: <code>/scan</code> with 35 Hz or more, IMU, wheel speed, joystick, emergency stop not pressed</td></tr>
+<tr><td>Battery</td><td><code>car_check</code>: more than 3.7 V per cell</td></tr>
+<tr><td>Localization</td><td><code>car_check</code>: more than 80 % of the beams end on a wall of the map</td></tr>
+<tr><td>Place and direction</td><td><code>car_check</code>: less than 0.6 m beside the raceline, less than 45° turned away from it</td></tr>
+<tr><td>Controller and speed</td><td><code>car_check</code>: the MPC is ready, the speed is what you planned</td></tr>
+<tr><td>Recording</td><td><code>car_check</code>: <code>record</code> is running</td></tr>
+<tr><td>Deadman</td><td>release RB once at low speed: the car stops</td></tr>
+<tr><td>Joystick</td><td>one person has it and does nothing else</td></tr>
+<tr><td>Track</td><td>clear, everybody behind the barrier</td></tr>
+</tbody></table></div>
+</div>
+</section>
+
+<section class="band alt" id="race">
+<div class="wrap">
+<h2>Day before a race: one command, every step timed</h2>
+<p class="intro">New map, new raceline, tuning, figures. The drill for this is still open.</p>
+<pre><code>./rc.sh night &lt;map&gt; &lt;braking&gt;    # raceline for the measured braking, tuning, figures. Add --trials 200 for the whole night
+./rc.sh deploy vettel</code></pre>
+<p><code>&lt;braking&gt;</code> is the value of <code>measure mode:=brake</code>. On the car start with <code>raceline:=&lt;map&gt;_b&lt;braking&gt;</code>. In the morning look at the last table: only when the best values are clearly better than the first line, copy the weights.</p>
+</div>
+</section>
+
+<section class="band" id="trouble">
+<div class="wrap">
+<h2>When something doesn't work</h2>
+<div class="tw"><table class="stack">
+<thead><tr><th>Symptom</th><th>Likely cause</th><th>Fix</th></tr></thead>
+<tbody>
+<tr><td><code>BAD /scan  no message</code></td><td>LiDAR not reachable</td><td>check its cable and power</td></tr>
+<tr><td><code>BAD /car_state/odom  no message</code></td><td>not localized</td><td>“2D Pose Estimate” in RViz; only maps with a <code>.pbstream</code> work on the car</td></tr>
+<tr><td><code>BAD MPC  did not start</code>, the fallback drives</td><td>acados is missing or was built for another version</td><td>the error stands in the terminal of the launch. Build acados in the stack folder (Riyaz's guide), then deploy again</td></tr>
+<tr><td>The fallback drives although the MPC is fine</td><td>the health monitor asks for it</td><td>its line in RViz and in the terminal says why. <code>react: false</code> in <code>config/car.yaml</code>: it only watches</td></tr>
+<tr><td>The car stands in front of a box, then backs up</td><td>it stopped too close to steer around it</td><td>normal: after 2 s the fallback gets it out. Keep people away from behind the car</td></tr>
+<tr><td>Holding RB does nothing</td><td>emergency stop pressed, or the state machine is not in <code>global_tracking</code></td><td><code>ros2 topic echo /state</code> and <code>/controller/cmd</code></td></tr>
+<tr><td>Car keeps going after RB is released</td><td>the 2 s deadman delay of the stack</td><td>hold LB with the sticks in the middle: it stops at once</td></tr>
+<tr><td>Launch fails with <code>NoneType</code></td><td><code>LAB_ROOT</code> not set (no container bashrc)</td><td>use <code>rc.sh</code>, or set <code>LAB_ROOT</code></td></tr>
+<tr><td>Tuner warns about real time below 0.98</td><td>another program uses the cores</td><td>stop it, the lap times are too long meanwhile</td></tr>
+<tr><td><code>/lap_analyser/last_lap</code> looks wrong</td><td>index bug in the stack's lap analyser</td><td>use <code>report</code></td></tr>
+</tbody></table></div>
+<div class="next"><a href="report.html">How it all works: December report</a><a class="ghost" href="tasks.html">State of the tasks</a></div>
+</div>
+</section>
+
+</main>
+
+<footer class="band"><div class="wrap">
+<p>LamaRRacing · Uni Bonn Racing Lab, winter term 2026/27. The commands are those of the <code>real_car</code> README on the branch <code>deniston</code>. State of 31 December 2026: tried in the simulator, not on the car yet.</p>
+</div></footer>
+<script src="data/report-data.js"></script>
+<script src="assets/site.js"></script>
+<script src="assets/report.js"></script>
+</body>
+</html>
