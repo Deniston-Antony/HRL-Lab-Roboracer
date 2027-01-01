@@ -1,0 +1,14 @@
+# How the real car follows its commands. Used by car_model (simulator with car:=true) and by quick_race.
+# From the recording of Schumacher in the motion capture on 3 Nov 2026 (EKF homework), 85 s with 1.4 to 2.2 m/s:
+#   ros2 run real_car fit_car <bag> --car /vrpn_mocap/Schumacher/pose
+# Do the same with the first recording of our own car. The autotuner varies these values (`world:` in autotune*.yaml).
+/car_model:
+  ros__parameters:
+    delay: 0.07           # [s] from the command until the localization shows the reaction
+    steer_rate: 1.6       # [rad/s] speed of the servo (simulator: 3.2)
+    steer_gain: 0.83      # the car turns less than the simulator for the same command: longer wheelbase, tyres slip more
+    steer_offset: -0.015  # [rad] it pulls a little to the right
+    max_steer: 0.42       # [rad]
+    speed_gain: 1.02
+    accel: 1.0            # [m/s^2] seen in curves only, on a straight it may be more (simulator: no limit)
+    brake: 4.0            # [m/s^2] from 1.9 m/s to 0 (simulator: up to 9.5)

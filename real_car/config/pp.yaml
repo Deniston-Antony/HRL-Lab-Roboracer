@@ -1,0 +1,8 @@
+pure_pursuit:
+  ros__parameters:
+    wheelbase: 0.33       # [m] replace with your tape measurement
+    max_steer: 0.5        # [rad] largest command. 0.5 gave 0.42 rad on Schumacher: measure mode:=circle
+    speed_scale: 0.3      # speed = raceline speed * speed_scale ...
+    v_max: 1.0            # ... capped at v_max [m/s] (keep low for the first real runs)
+    l1_m: 0.3             # lookahead L1 = l1_m * v + l1_q [m]
+    l1_q: 0.6

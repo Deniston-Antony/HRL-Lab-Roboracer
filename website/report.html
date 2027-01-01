@@ -1,0 +1,811 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>December report</title>
+<meta name="claude:search" content="Detailed December 2026 report of one student's work on an autonomous 1:10 race car: autotuner with Bayesian optimisation, avoidance planner, fallback controller, health monitor, race and failure tests in the simulator, with diagrams, formulas, charts, videos and limits. Also a technical report, robotics project documentation or F1TENTH results page.">
+<script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}if(new URLSearchParams(location.search).has('print')){document.documentElement.dataset.theme='light';document.documentElement.classList.add('print')}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="band top"><div class="wrap">
+<a class="brand" href="index.html"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="7" fill="#ec7a34"/><path d="M5 19c4-9 10-12 15-11" stroke="#111827" stroke-width="2.6" fill="none" stroke-linecap="round"/><circle cx="20" cy="8" r="2.6" fill="#111827"/></svg>LamaRRacing</a>
+<nav aria-label="Pages"><a href="index.html">Overview</a><a href="plan.html">Plan</a><a href="tasks.html">Deniston's tasks</a><a href="week1.html">Week 1 build</a><a href="run.html">Run it</a><a href="report.html" aria-current="page">December report</a></nav>
+<button id="theme" type="button"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg><span>Dark theme</span></button>
+</div></header>
+
+<main>
+<section class="band hero">
+<div class="wrap split">
+<div>
+<p class="kick">Uni Bonn Racing Lab · final project, Track B · Deniston · 31 December 2026</p>
+<h1>December report: what I built, how it works, what it can do</h1>
+<p class="lead">In the simulator our car now races against an opponent and past boxes, finds its own parameters, and keeps driving when a part of the software fails. This report explains every piece: what it does, how, why it was done this way, and what was measured. Nothing of it has been on the real car yet.</p>
+<div class="figs">
+<div><b>30 of 30</b><span>races of 10 laps with an opponent and two boxes, no contact</span></div>
+<div><b>9 % faster</b><span>laps with the autotuned pure pursuit: 8.30 → 7.54 s</span></div>
+<div><b>33 of 33</b><span>faults during a race handled as planned, no contact</span></div>
+<div><b>0 tests</b><span>on the real car so far. That is the next step</span></div>
+</div>
+<p class="web" style="margin:22px 0 0"><a href="report.pdf">The same report as a PDF</a></p>
+</div>
+<figure class="media">
+<video src="media/dec_race.mp4" poster="media/dec_race.jpg" autoplay muted loop playsinline controls preload="metadata" aria-label="Video: our car follows the opponent, passes it between two boxes and finishes two laps"></video>
+<img class="poster" src="media/dec_race.jpg" alt="Our car passes the opponent and a box">
+<figcaption>A race of two laps on the lab track, recorded from the quick race simulator. Blue: our car. Orange: the opponent. White: the path of the planner. The boxes are not in the map, the car has to see them.</figcaption>
+</figure>
+</div>
+</section>
+
+<nav class="band" aria-label="Sections" style="padding-block:4px;border-bottom:1px solid var(--line)"><div class="wrap scroll" style="display:flex;gap:22px;white-space:nowrap">
+<a href="#glance" style="padding:12px 0">At a glance</a><a href="#job" style="padding:12px 0">The job</a><a href="#system" style="padding:12px 0">Overview</a><a href="#ideas" style="padding:12px 0">Ideas</a><a href="#carmodel" style="padding:12px 0">Car in the sim</a><a href="#tuner" style="padding:12px 0">Autotuner</a><a href="#planner" style="padding:12px 0">Planner</a><a href="#perception" style="padding:12px 0">Perception</a><a href="#mpc" style="padding:12px 0">MPC</a><a href="#fallback" style="padding:12px 0">Failures</a><a href="#tests" style="padding:12px 0">Tests</a><a href="#tools" style="padding:12px 0">Tools</a><a href="#problems" style="padding:12px 0">Problems</a><a href="#limits" style="padding:12px 0">Limits</a><a href="#run" style="padding:12px 0">Run it</a>
+</div></nav>
+
+<section class="band" aria-label="Contents" style="padding-block:26px 30px">
+<div class="wrap">
+<ul class="toc">
+<li><a href="#glance"><b>1</b>At a glance</a></li>
+<li><a href="#job"><b>2</b>The job</a></li>
+<li><a href="#system"><b>3</b>How it fits together</a></li>
+<li><a href="#ideas"><b>4</b>Six ideas behind it</a></li>
+<li><a href="#carmodel"><b>5</b>The real car in the simulator</a></li>
+<li><a href="#tuner"><b>6</b>The autotuner</a></li>
+<li><a href="#planner"><b>7</b>The planner</a></li>
+<li><a href="#perception"><b>8</b>Perception and tracker</a></li>
+<li><a href="#mpc"><b>9</b>Changes in the MPC</a></li>
+<li><a href="#fallback"><b>10</b>When something fails</a></li>
+<li><a href="#tests"><b>11</b>Tests and results</a></li>
+<li><a href="#tools"><b>12</b>Tools, recordings, reports</a></li>
+<li><a href="#problems"><b>13</b>Problems found, ideas dropped</a></li>
+<li><a href="#limits"><b>14</b>Limits and next steps</a></li>
+<li><a href="#run"><b>15</b>How to run it</a></li>
+<li><a href="#changes"><b>16</b>What changed where</a></li>
+<li><a href="#formulas"><b>17</b>Formula sheet</a></li>
+</ul>
+</div>
+</section>
+
+<section id="glance" class="band alt">
+<div class="wrap">
+<h2>1. At a glance: more runs end well in every test</h2>
+<p class="intro">All numbers come from the simulator, with a simulated car that reacts like a real one. “Before” is the state of 28 December: Riyaz’s MPC, Shan’s perception and planner and the first fallback, merged but not changed.</p>
+<div class="chart"><h3>Share of runs that end well, before and after the changes</h3><p class="sub">Ends well: no contact, not stuck. The tests are explained in <a href="#tests">section 11</a>.</p><div id="c-before"></div></div>
+
+<h3 class="sub3">The questions, and the answers in numbers</h3>
+<div class="tw"><table class="stack">
+<thead><tr><th>Question</th><th>Answer</th><th>Measured with</th></tr></thead>
+<tbody>
+<tr><td>Can it race?</td><td>30 of 30 races of 10 laps without contact, 64 overtakes, never closer than 0.11 m to the opponent</td><td>simulator with all nodes, 15 scenes, each twice</td></tr>
+<tr><td>Is autotuning worth it?</td><td>Yes for pure pursuit: 8.30 → 7.54 s per lap on avz2 (9 %), 9.18 → 8.17 s on lab_ws26 (11 %), a map it was not tuned on</td><td>30 and 10 simulated cars that the tuner had never seen</td></tr>
+<tr><td>And for the MPC?</td><td>Not now: 10.05 → 9.95 s (1 %), but in traffic the tuned values touched something in 7 of 120 races, Riyaz’s in none. His values stay</td><td>10 new cars, then 120 quick races</td></tr>
+<tr><td>What if the MPC fails?</td><td>The fallback drives after 20 to 57 ms, the car stays on the track</td><td>45 injected faults</td></tr>
+<tr><td>What if the localization stops?</td><td>The fallback drives after 301 to 429 ms. No wall in 15 runs, before: wall in 6 of 6</td><td>failure test</td></tr>
+<tr><td>Is the simulator like the car?</td><td>Closer: the turn rate is wrong by 0.23 instead of 0.44 rad/s</td><td>recording of a real car, 85 s</td></tr>
+<tr><td>Does it fit on the computer?</td><td>MPC 0.3 ms per solve (median), planner 4 to 8 ms, tracker 13 % of a CPU core instead of 90 %</td><td>recorded race, laptop</td></tr>
+</tbody></table></div>
+
+<h3 class="sub3">Eight things I learned</h3>
+<ol class="learn">
+<li><b>The simulator was too kind.</b> A real car reacts 0.07 s later, its servo is half as fast and it turns 17 % less for the same command. Everything is now tuned and tested with that.</li>
+<li><b>The best trial is partly luck.</b> The fastest trial of pure pursuit (7.14 s) hit a wall with 2 of 10 new cars. The winner is the best one that never failed: 7.56 s.</li>
+<li><b>Tune for the situation you drive in.</b> Values tuned alone on the track were worse in traffic. Fallback values tuned at 2 m/s failed in 25 of 60 races at 1 m/s.</li>
+<li><b>Opponent and boxes belong in one plan.</b> That took the races from 2 of 5 to 30 of 30. One obstacle at a time was not the problem.</li>
+<li><b>One bad number can stop everything.</b> A single pose with NaN ended detector, tracker and planner for good. The MPC then drove blind into a box, 3 of 3 times.</li>
+<li><b>Handing back is harder than taking over.</b> The MPC got the car back right in front of a box and touched it. Now it has to show a plan that leads past everything first.</li>
+<li><b>A slow fallback is a safe fallback.</b> Alone between boxes and an opponent it touched something in 28 of 120 races at 2 m/s, in 7 at 1 m/s.</li>
+<li><b>Fast tests change how you work.</b> 60 races in one minute instead of 5 races in 8 minutes: every idea could be tried the moment it came up.</li>
+</ol>
+
+<h3 class="sub3">My 22 tasks</h3>
+<p>All 22 have something that runs in the simulator. What is left needs the car or a real recording.</p>
+<div class="tasks">
+<div><b>A1 One trial without me</b>resets, drives, stops on a crash<br><span class="chip done">done in the sim</span></div>
+<div><b>A2 Optimiser</b>60 trials in 15 minutes, can resume<br><span class="chip done">done in the sim</span></div>
+<div><b>A3 Sim like the car</b>delay, servo, ramps from a recording<br><span class="chip car">our car still to measure</span></div>
+<div><b>A4 Real braking</b>raceline for 4 instead of 12 m/s²<br><span class="chip car">our car still to measure</span></div>
+<div><b>A5 Parallel simulators</b>six at once, own ROS domains<br><span class="chip done">done</span></div>
+<div><b>A6 Tuning runs</b>pure pursuit, MPC, fallback, second map<br><span class="chip done">done in the sim</span></div>
+<div><b>A7 Day before a race</b>one command, every step timed<br><span class="chip car">drill open</span></div>
+<div><b>A8 Study figures</b>convergence, importance, hand against auto<br><span class="chip done">done</span></div>
+<div><b>E1 Standard recording</b>says what is missing in the bag<br><span class="chip done">done in the sim</span></div>
+<div><b>E2 Lap metrics</b>time, distance, speed error, steering<br><span class="chip done">done in the sim</span></div>
+<div><b>E3 Controller health</b>solve times, late ticks, hand-overs<br><span class="chip done">done in the sim</span></div>
+<div><b>E4 Tracker error</b>against the simulator or motion capture<br><span class="chip done">done in the sim</span></div>
+<div><b>E5 Head-to-head races</b>30 of 30 without contact<br><span class="chip done">done in the sim</span></div>
+<div><b>E6 Session report</b>one command makes the PDF<br><span class="chip done">done in the sim</span></div>
+<div><b>T1 Measure the car</b>steering, delay, braking<br><span class="chip car">needs the car</span></div>
+<div><b>T2 One launch file</b>car and simulator<br><span class="chip car">needs the car</span></div>
+<div><b>T3 Checklist, speed ladder</b>50 %, then +10 %<br><span class="chip car">needs the car</span></div>
+<div><b>T4 Deploy script</b>copy and build on the car<br><span class="chip car">only a dry run so far</span></div>
+<div><b>T5 Health monitor</b>watches and asks for the fallback<br><span class="chip done">done in the sim</span></div>
+<div><b>T6 Test scenes</b>boxes in the map, opponent<br><span class="chip done">done</span></div>
+<div><b>F1 Fallback on real scans</b>clean laps in the simulator<br><span class="chip car">no real scan recorded yet</span></div>
+<div><b>F2 Hand-over and failure tests</b>11 kinds of faults<br><span class="chip done">done in the sim</span></div>
+</div>
+</div>
+</section>
+
+<section id="job" class="band">
+<div class="wrap">
+<h2>2. The job: race, tune yourself, survive your own failures</h2>
+<p>In Track B our 1:10 car races on a small indoor track against the car of another team. It has to be fast on its own, pass a slower opponent and boxes that are not in the map, and touch nothing. Three of us share the work. Riyaz builds the MPC, Shan the perception, the tracker and the planner. I build the autotuner, the tests, the tools for the real car and the fallback. To get the races clean I also changed parts of their packages; every change is listed for them in <code>CHANGES_deniston.md</code>.</p>
+<div class="tw"><table class="stack">
+<thead><tr><th>What the plan asks for</th><th>State on 31 December</th><th>Where it is</th></tr></thead>
+<tbody>
+<tr><td>Midterm, 11 January: autotuned against hand-tuned pure pursuit</td><td>9 % faster, checked with 30 new cars and on a second map</td><td><code>autotune</code>, <code>plot_study</code></td></tr>
+<tr><td>24 January: 10 laps with a slower opponent and two boxes, no contact in 5 races</td><td>reached in the simulator: 30 of 30 races</td><td><code>race_test</code></td></tr>
+<tr><td>24 January: the MPC drives 10 laps on the car at 50 to 60 % speed</td><td>open, needs the car</td><td><code>team_launch.xml</code>, <code>speed</code></td></tr>
+<tr><td>Every failure hands over to the fallback in one tick and the car stays on the track</td><td>141 injected faults, no wall and no box touched. One tick for a crash of the MPC, longer where the fault takes time to see</td><td><code>failure_test</code>, <code>health_monitor</code></td></tr>
+<tr><td>Every recording becomes numbers</td><td>PDF with laps, solver and tracker error</td><td><code>record</code>, <code>report</code></td></tr>
+<tr><td>Quick and safe sessions at the track</td><td>launch, checklist, measurements, deploy: ready, tried in the simulator only</td><td><code>real_car</code> package</td></tr>
+</tbody></table></div>
+
+<h3 class="sub3">Words used in this report</h3>
+<div class="tw"><table class="stack">
+<thead><tr><th>Word</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>Raceline</td><td>the planned fast line around the track, with a speed for every point</td></tr>
+<tr><td>s and d</td><td>way along the raceline and distance to it, left is positive (<a href="#ideas">section 4</a>)</td></tr>
+<tr><td>MPC</td><td>model predictive control: plans the next second with a model of the car, drives the first bit, plans again</td></tr>
+<tr><td>Pure pursuit</td><td>simple controller that steers to a point on the raceline some way ahead</td></tr>
+<tr><td>FTG, the fallback</td><td>follow the gap: drives to the best free gap in the LiDAR scan, needs no map</td></tr>
+<tr><td>LiDAR scan</td><td>distances to everything around the car, 40 times per second</td></tr>
+<tr><td>Pose, localization</td><td>where the car is on the map, and the software that finds it</td></tr>
+<tr><td>Yaw rate</td><td>how fast the car turns, in rad/s</td></tr>
+<tr><td>World</td><td>one simulated car with its own delay, servo, steering, braking and noise</td></tr>
+<tr><td>Trial, run, study</td><td>one set of parameters; one drive with it; all trials together</td></tr>
+<tr><td>Node, topic, tick</td><td>a running program; a channel on which nodes send messages; one step of a loop (17 ms in the controller)</td></tr>
+<tr><td>lab_ws26, avz2</td><td>the two maps: the lab track of this winter (20.3 m per lap) and an older one (23.6 m)</td></tr>
+</tbody></table></div>
+</div>
+</section>
+
+<section id="system" class="band alt">
+<div class="wrap">
+<h2>3. How it fits together: one chain, one watchdog, one plan B</h2>
+<p class="intro">Read it from left to right. Each scan becomes boxes, the boxes become tracked obstacles, the planner finds a way around them and the MPC turns it into speed and steering. The fallback always listens too, but it only uses the scan. The controller node decides who drives.</p>
+<div class="scroll"><div id="d-arch"></div></div>
+<ul class="key"><li><i class="me"></i>built by me</li><li><i></i>shared: Shan’s or the stack’s node, large parts new from me</li><li><i class="team"></i>built by Riyaz or Shan, small changes from me</li><li><i class="lab"></i>from the lab’s stack</li></ul>
+<div class="grid2 pair" style="margin-top:20px">
+<div><h3>Why two controllers?</h3><p>The MPC is fast and smooth, but it needs the map, a good pose, the tracker and the planner. If one of them is wrong, the MPC is wrong too. The fallback needs only the scan. So the two never fail for the same reason, except when the LiDAR itself dies. Then the car stops.</p></div>
+<div><h3>Why does the watchdog sit outside?</h3><p>The controller node can see when its own solver fails. It cannot see that the pose is wrong or that it hangs itself. The health monitor is a separate program that compares scan and map, listens to every node and can brake on its own.</p></div>
+</div>
+</div>
+</section>
+
+
+<section id="ideas" class="band">
+<div class="wrap">
+<h2>4. Six ideas behind it</h2>
+<p class="intro">Each idea comes with its formula, what the symbols mean, why we use it and what else would be possible.</p>
+
+<div class="idea"><div class="grid2">
+<div>
+<h3>Frenet coordinates: s along the line, d beside it</h3>
+<p>We don’t describe the car by x and y on the map, but by two distances: how far it has come along the raceline (s) and how far it is beside it (d, left is positive).</p>
+<div class="fx"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>&#x1D429;</mi><mo stretchy="false">&#x00028;</mo><mi>s</mi><mo>&#x0002C;</mo><mi>d</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mi>&#x1D42B;</mi><mo stretchy="false">&#x00028;</mo><mi>s</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0002B;</mo><mi>d</mi><mspace width="0.167em" /><mi>&#x1D427;</mi><mo stretchy="false">&#x00028;</mo><mi>s</mi><mo stretchy="false">&#x00029;</mo></mrow></math></div>
+<dl class="sym"><dt>r(s)</dt><dd>point of the raceline after s metres</dd><dt>n(s)</dt><dd>direction to the left there, length 1</dd><dt>κ(s)</dt><dd>curvature of the raceline there, 1/m (used below)</dd></dl>
+<p><b>Why:</b> the bent track becomes a straight road. “How far ahead is the box” and “how much room is on its left” are single numbers. Tracker, planner and MPC all use them.</p>
+<p><b>Other way:</b> stay in x and y. Then walls are easier, but every question about “ahead” or “beside” needs a search along the line.</p>
+</div>
+<div class="chart"><h3>The same place in s and d</h3><p class="sub">lab_ws26, dashed: the raceline</p><div id="c-frenet"></div></div>
+</div></div>
+
+<div class="idea"><div class="grid2">
+<div>
+<h3>The bicycle model: how a car moves</h3>
+<p>Both front wheels become one, both rear wheels too, and nothing slides. Then five numbers describe the car: s, d, its angle to the raceline, its speed and its steering angle.</p>
+<div class="fx"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mover><mi>s</mi><mo>&#x002D9;</mo></mover><mo>&#x0003D;</mo><mfrac><mrow><mi>v</mi><mspace width="0.167em" /><mi>cos</mi><mo stretchy="false">&#x00028;</mo><msub><mi>e</mi><mi>&#x003C8;</mi></msub><mo stretchy="false">&#x00029;</mo></mrow><mrow><mn>1</mn><mo>&#x02212;</mo><mi>&#x003BA;</mi><mi>d</mi></mrow></mfrac><mo>&#x0002C;</mo><mspace width="1em" /><mover><mi>d</mi><mo>&#x002D9;</mo></mover><mo>&#x0003D;</mo><mi>v</mi><mspace width="0.167em" /><mi>sin</mi><mo stretchy="false">&#x00028;</mo><msub><mi>e</mi><mi>&#x003C8;</mi></msub><mo stretchy="false">&#x00029;</mo><mo>&#x0002C;</mo><mspace width="1em" /><msub><mover><mi>e</mi><mo>&#x002D9;</mo></mover><mi>&#x003C8;</mi></msub><mo>&#x0003D;</mo><mfrac><mrow><mi>v</mi></mrow><mrow><mi>L</mi></mrow></mfrac><mspace width="0.167em" /><mi>tan</mi><mo stretchy="false">&#x00028;</mo><mi>&#x003B4;</mi><mo stretchy="false">&#x00029;</mo><mo>&#x02212;</mo><mi>&#x003BA;</mi><mspace width="0.167em" /><mover><mi>s</mi><mo>&#x002D9;</mo></mover></mrow></math></div>
+<div class="fx"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mover><mi>v</mi><mo>&#x002D9;</mo></mover><mo>&#x0003D;</mo><mi>a</mi><mo>&#x0002C;</mo><mspace width="2em" /><mover><mi>&#x003B4;</mi><mo>&#x002D9;</mo></mover><mo>&#x0003D;</mo><mi>&#x003C9;</mi></mrow></math></div>
+<dl class="sym"><dt>v, δ</dt><dd>speed of the rear axle, steering angle</dd><dt>e<sub>ψ</sub></dt><dd>angle between car and raceline</dd><dt>L</dt><dd>wheelbase, 0.33 m</dd><dt>a, ω</dt><dd>acceleration and steering speed: what the MPC chooses</dd></dl>
+<p><b>Why these formulas:</b> with the steering angle δ the car drives a circle of radius L / tan δ, so it turns with v tan δ / L. The raceline turns too, that part is subtracted. On the inside of a curve (κd > 0) the way is shorter, so s grows faster: that is the 1 − κd.</p>
+<p><b>Other way:</b> a dynamic model with tyre forces. It is right when the car slides, but it needs tyre data that we don’t have. At 2 m/s the tyres hold.</p>
+</div>
+<figure style="margin:0"><svg class="diag" viewBox="0 0 560 330" role="img" aria-label="Bicycle model: rear wheel, front wheel turned by delta, wheelbase L, the car turns around a point beside the rear axle with radius L over tangent delta">
+<path d="M40 307 A 205.7 205.7 0 0 0 261 66" class="trk"/>
+<path d="M150 286 L 330 196" class="ln" stroke-width="5"/>
+<rect x="118" y="276" width="64" height="20" rx="6" class="car" transform="rotate(-26.6 150 286)"/>
+<rect x="298" y="186" width="64" height="20" rx="6" class="car" transform="rotate(-52 330 196)"/>
+<path d="M330 196 L 392 165" class="thin"/><path d="M330 196 L 372 142" class="thin"/>
+<path d="M379 171 A 55 55 0 0 0 364 153" class="ln"/><text x="386" y="154">δ</text>
+<path d="M150 286 L 58 102" class="thin"/><path d="M330 196 L 58 102" class="thin"/><circle cx="58" cy="102" r="6" class="dot"/>
+<text x="20" y="80">centre of the circle</text>
+<text x="24" y="206">L / tan δ</text>
+<text x="262" y="264">L = 0.33 m</text>
+<text x="184" y="316">rear axle. Blue: its way</text>
+<path d="M150 286 L 206 258" class="ln" stroke-width="3" marker-end="url(#va)"/><text x="172" y="250">v</text>
+<defs><marker id="va" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+</svg><figcaption>The larger the steering angle δ, the smaller the circle. With the largest command of 0.5 rad Schumacher turns like a simulated car with 0.42 rad: a circle with a radius of about 0.7 m. No path may bend more than that.</figcaption></figure>
+</div></div>
+
+<div class="idea"><div class="grid2">
+<div>
+<h3>MPC: plan one second, drive the first bit, plan again</h3>
+<p>Riyaz’s controller asks 60 times per second: which steering and acceleration for the next second keep the car closest to the path, without leaving the limits?</p>
+<div class="fx"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mtable><mtr><mtd><munder><mo>min</mo><mrow><mi>a</mi><mo>&#x0002C;</mo><mspace width="0.167em" /><mi>&#x003C9;</mi></mrow></munder><mspace width="0.278em" /><munderover><mo>&#x02211;</mo><mrow><mi>k</mi><mo>&#x0003D;</mo><mn>0</mn></mrow><mrow><mn>20</mn></mrow></munderover></mtd><mtd><msub><mi>w</mi><mi>d</mi></msub><mo stretchy="false">&#x00028;</mo><msub><mi>d</mi><mi>k</mi></msub><mo>&#x02212;</mo><msubsup><mi>d</mi><mi>k</mi><mrow><mi>r</mi><mi>e</mi><mi>f</mi></mrow></msubsup><msup><mo stretchy="false">&#x00029;</mo><mn>2</mn></msup><mo>&#x0002B;</mo><msub><mi>w</mi><mi>&#x003C8;</mi></msub><mo stretchy="false">&#x00028;</mo><msub><mi>e</mi><mrow><mi>&#x003C8;</mi><mo>&#x0002C;</mo><mi>k</mi></mrow></msub><mo>&#x02212;</mo><msubsup><mi>e</mi><mrow><mi>&#x003C8;</mi><mo>&#x0002C;</mo><mi>k</mi></mrow><mrow><mi>r</mi><mi>e</mi><mi>f</mi></mrow></msubsup><msup><mo stretchy="false">&#x00029;</mo><mn>2</mn></msup></mtd></mtr><mtr><mtd /><mtd><mo>&#x0002B;</mo><mspace width="0.167em" /><msub><mi>w</mi><mi>v</mi></msub><mo stretchy="false">&#x00028;</mo><msub><mi>v</mi><mi>k</mi></msub><mo>&#x02212;</mo><msubsup><mi>v</mi><mi>k</mi><mrow><mi>r</mi><mi>e</mi><mi>f</mi></mrow></msubsup><msup><mo stretchy="false">&#x00029;</mo><mn>2</mn></msup><mo>&#x0002B;</mo><msub><mi>w</mi><mi>a</mi></msub><msubsup><mi>a</mi><mi>k</mi><mn>2</mn></msubsup><mo>&#x0002B;</mo><msub><mi>w</mi><mi>&#x003C9;</mi></msub><msubsup><mi>&#x003C9;</mi><mi>k</mi><mn>2</mn></msubsup></mtd></mtr></mtable></mrow></math></div>
+<dl class="sym"><dt>k</dt><dd>20 steps of 0.05 s</dd><dt>d<sup>ref</sup>, e<sup>ref</sup></dt><dd>0 on the raceline, or the planner’s path</dd><dt>w</dt><dd>how much each error counts: 10, 5, 1, 0.1, 0.5</dd><dt>limits</dt><dd>steering ±0.5 rad, steering speed ±3.2 rad/s, acceleration ±2 m/s², walls, sideways 5 m/s²</dd></dl>
+<p><b>Why squares:</b> one big error costs more than many small ones, and the problem stays easy to solve: 0.3 ms with acados.</p>
+<p><b>Other ways:</b> pure pursuit (simple, but it cuts corners and knows no limits), or MPPI, which tries thousands of random plans on a graphics card.</p>
+</div>
+<div class="chart"><h3>What the MPC sees in a race</h3><p class="sub">Dots: where it wants to be in 0.1, 0.2, … 1.0 s</p><div id="c-horizon"></div></div>
+</div></div>
+
+<div class="idea"><div class="grid2">
+<div>
+<h3>The elastic band: the smoothest way past</h3>
+<p>The path around obstacles is a line d(s) that wants to be on the raceline and wants to be smooth. The obstacles push it away, like a rubber band around pins.</p>
+<div class="fx"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><munder><mo>min</mo><mrow><mi>d</mi></mrow></munder><mspace width="0.278em" /><munder><mo>&#x02211;</mo><mi>i</mi></munder><msubsup><mi>d</mi><mi>i</mi><mn>2</mn></msubsup><mo>&#x0002B;</mo><msup><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mfrac><mrow><mi>&#x02113;</mi></mrow><mrow><mi>h</mi></mrow></mfrac><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow><mrow><mn>6</mn></mrow></msup><munder><mo>&#x02211;</mo><mi>i</mi></munder><msup><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><msub><mi>d</mi><mrow><mi>i</mi><mo>&#x0002B;</mo><mn>3</mn></mrow></msub><mo>&#x02212;</mo><mn>3</mn><msub><mi>d</mi><mrow><mi>i</mi><mo>&#x0002B;</mo><mn>2</mn></mrow></msub><mo>&#x0002B;</mo><mn>3</mn><msub><mi>d</mi><mrow><mi>i</mi><mo>&#x0002B;</mo><mn>1</mn></mrow></msub><mo>&#x02212;</mo><msub><mi>d</mi><mi>i</mi></msub><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow><mn>2</mn></msup></mrow></math></div>
+<dl class="sym"><dt>d<sub>i</sub></dt><dd>distance to the raceline at point i, every h = 0.1 m</dd><dt>ℓ</dt><dd>bend length: moving aside takes about 4 ℓ. It grows with the speed, ℓ = 0.3 s · v</dd><dt>limits</dt><dd>rear axle and front bumper inside the free corridor, curvature at most 1.3 1/m, slope at most 0.7</dd></dl>
+<p><b>Why the third difference:</b> it measures how fast the curvature changes, and that is how fast the driver must turn the wheel. The power 6 = 2 · 3 makes ℓ a length: twice ℓ, twice as long the swerve.</p>
+<p><b>Other ways:</b> polynomials beside each obstacle (the first version, like ForzaETH’s Spliner), or a grid of many candidate paths. Section 7 tells why we changed.</p>
+</div>
+<div class="chart"><h3>One box, three bend lengths</h3><p class="sub">Calculated with the planner’s own code. The line keeps half a car and 15 cm away from the box</p><div id="c-band"></div></div>
+</div></div>
+
+<div class="idea"><div class="grid2">
+<div>
+<h3>Bayesian optimisation: learn from every trial</h3>
+<p>Nobody can calculate the lap time from the parameters, we can only drive. So each drive should tell us as much as possible. The tuner (Optuna, method TPE) sorts the trials so far into good and bad ones and asks: where are the good ones common and the bad ones rare?</p>
+<div class="fx"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>x</mi><mrow><mi>n</mi><mi>e</mi><mi>x</mi><mi>t</mi></mrow></msub><mo>&#x0003D;</mo><munder><mrow><mrow><mi mathvariant="normal">a</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">g</mi><mspace width="0.167em" /><mi mathvariant="normal">m</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">x</mi></mrow></mrow><mrow><mi>x</mi></mrow></munder><mspace width="0.278em" /><mfrac><mrow><mi>&#x02113;</mi><mo stretchy="false">&#x00028;</mo><mi>x</mi><mo stretchy="false">&#x00029;</mo></mrow><mrow><mi>g</mi><mo stretchy="false">&#x00028;</mo><mi>x</mi><mo stretchy="false">&#x00029;</mo></mrow></mfrac></mrow></math></div>
+<dl class="sym"><dt>x</dt><dd>one set of parameters</dd><dt>ℓ(x)</dt><dd>how common x is among the good trials</dd><dt>g(x)</dt><dd>how common it is among the others</dd></dl>
+<p><b>Why:</b> it needs no gradient, lives with crashes and noise, and finds a good region after 20 to 30 trials.</p>
+<p><b>Other ways:</b> a grid (10 values for 3 parameters are 1000 trials, for the 8 of the MPC a hundred million), random search (also built in, <code>sampler: random</code>), CMA-ES (good for many smooth parameters, needs more trials).</p>
+</div>
+<div class="chart"><h3>60 trials of pure pursuit over their most important parameter</h3><p class="sub">Faster is better until the car leaves the track. The tuner looks for the edge and tries it often</p><div id="c-idea"></div></div>
+</div></div>
+
+<div class="idea"><div class="grid2">
+<div>
+<h3>Kalman filter: guess, look, correct</h3>
+<p>The detector sees a box in every scan, a little wrong each time and without a speed. Shan’s tracker keeps one filter per obstacle with s, d and their speeds. It predicts where the obstacle should be now, looks at the detection and moves its guess towards it.</p>
+<div class="fx"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mover accent="true"><mi>x</mi><mo>&#x0005E;</mo></mover><mo>&#x0003D;</mo><mi>F</mi><mi>x</mi><mo>&#x0002C;</mo><mspace width="1em" /><mi>K</mi><mo>&#x0003D;</mo><mover accent="true"><mi>P</mi><mo>&#x0005E;</mo></mover><msup><mi>H</mi><mi>T</mi></msup><msup><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mi>H</mi><mover accent="true"><mi>P</mi><mo>&#x0005E;</mo></mover><msup><mi>H</mi><mi>T</mi></msup><mo>&#x0002B;</mo><mi>R</mi><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow><mrow><mo>&#x02212;</mo><mn>1</mn></mrow></msup><mo>&#x0002C;</mo><mspace width="1em" /><mi>x</mi><mo>&#x0003D;</mo><mover accent="true"><mi>x</mi><mo>&#x0005E;</mo></mover><mo>&#x0002B;</mo><mi>K</mi><mspace width="0.167em" /><mo stretchy="false">&#x00028;</mo><mi>z</mi><mo>&#x02212;</mo><mi>H</mi><mover accent="true"><mi>x</mi><mo>&#x0005E;</mo></mover><mo stretchy="false">&#x00029;</mo></mrow></math></div>
+<dl class="sym"><dt>x</dt><dd>s, d and both speeds; x̂ is the guess before looking</dd><dt>F</dt><dd>keeps on driving with the same speed</dd><dt>P, R</dt><dd>how unsure the guess and the detection are</dd><dt>z</dt><dd>the detection (H picks s and d out of x)</dd><dt>K</dt><dd>how much we believe the detection: 0 = not at all, 1 = only it</dd></dl>
+<p><b>Why:</b> we get the speed of the opponent, although no sensor measures it, and a track survives when it is hidden for a moment.</p>
+<p><b>Other ways:</b> take the difference of two scans (far too noisy), or a particle filter (more freedom, more computing time).</p>
+</div>
+<figure style="margin:0"><svg class="diag" viewBox="0 0 560 300" role="img" aria-label="Kalman filter in three steps: predicted position with a large uncertainty, measured position with a small one, the new estimate lies between them and has the smallest uncertainty">
+<path d="M20 210H540" class="thin"/>
+<ellipse cx="190" cy="120" rx="96" ry="58" fill="none" stroke="var(--s1)" stroke-width="2.5" stroke-dasharray="7 5"/><circle cx="190" cy="120" r="7" fill="var(--s1)" stroke="var(--bg)" stroke-width="2"/>
+<ellipse cx="330" cy="152" rx="52" ry="38" fill="none" stroke="var(--s2)" stroke-width="2.5"/><circle cx="330" cy="152" r="7" fill="var(--s2)" stroke="var(--bg)" stroke-width="2"/>
+<ellipse cx="292" cy="143" rx="36" ry="26" fill="var(--s3)" fill-opacity=".25" stroke="var(--s3)" stroke-width="2.5"/><circle cx="292" cy="143" r="7" fill="var(--ink)" stroke="var(--bg)" stroke-width="2"/>
+<text x="110" y="50">1 guess: where it should be</text><text x="346" y="100">2 what the detector sees</text>
+<path d="M292 150V236" class="thin"/><text x="292" y="254" text-anchor="middle">3 new estimate: between both, and surer than each</text>
+</svg><figcaption>Not to scale. The size of each ellipse shows how unsure the value is. In the recorded race the tracker’s position was wrong by 1.3 cm along and 1.8 cm across the track, its speed by 0.22 m/s.</figcaption></figure>
+</div></div>
+</div>
+</section>
+
+<section id="carmodel" class="band alt">
+<div class="wrap">
+<h2>5. The real car in the simulator: slower to react, weaker in the steering</h2>
+<p class="intro">The simulator does what it is told, at once. A real car does not. We have a recording that shows the difference: Schumacher in the motion capture on 3 November, from the EKF homework.</p>
+<div class="spec"><dl>
+<dt>What</dt><dd><code>car_model</code> sits between controller and simulator and adds what the real car does: dead time, a slow servo, weaker steering, gentle acceleration. <code>fit_car</code> finds these eight values in any recording. <code>worlds.yaml</code> draws many slightly different cars around them.</dd>
+<dt>How</dt><dd>The recorded commands drive the simulated car once more. A search (differential evolution) looks for the values whose speed and turn rate come closest to the recording:</dd>
+</dl></div>
+<div class="fx"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mo>min</mo><mspace width="0.278em" /><msup><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mfrac><mrow><mrow><mi mathvariant="normal">r</mi><mi mathvariant="normal">m</mi><mi mathvariant="normal">s</mi></mrow><mo stretchy="false">&#x00028;</mo><msub><mi>v</mi><mrow><mi>s</mi><mi>i</mi><mi>m</mi></mrow></msub><mo>&#x02212;</mo><mi>v</mi><mo stretchy="false">&#x00029;</mo></mrow><mrow><msub><mi>&#x003C3;</mi><mi>v</mi></msub></mrow></mfrac><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow><mn>2</mn></msup><mo>&#x0002B;</mo><msup><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mfrac><mrow><mrow><mi mathvariant="normal">r</mi><mi mathvariant="normal">m</mi><mi mathvariant="normal">s</mi></mrow><mo stretchy="false">&#x00028;</mo><msub><mover><mi>&#x003C8;</mi><mo>&#x002D9;</mo></mover><mrow><mi>s</mi><mi>i</mi><mi>m</mi></mrow></msub><mo>&#x02212;</mo><mover><mi>&#x003C8;</mi><mo>&#x002D9;</mo></mover><mo stretchy="false">&#x00029;</mo></mrow><mrow><msub><mi>&#x003C3;</mi><mrow><mover><mi>&#x003C8;</mi><mo>&#x002D9;</mo></mover></mrow></msub></mrow></mfrac><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow><mn>2</mn></msup></mrow></math></div>
+<p>Both errors are divided by how much the signal varies (σ). So speed in m/s and turn rate in rad/s count the same.</p>
+<div class="spec"><dl>
+<dt>Why</dt><dd>A controller that is tuned on a perfect car is too sharp for the real one. And we don’t know our own car yet, so the values must work for a whole family of cars.</dd>
+<dt>Other ways</dt><dd>Measure each value on its own (<code>measure</code> does that on the car, but it takes time on the track). Learn the car with a neural network (needs far more data). Only random cars without a measured middle (then nobody knows where the middle is).</dd>
+</dl></div>
+
+<div class="grid2 pair">
+<div class="chart"><h3>Turn rate: the simulator alone turns too much and too early</h3><p class="sub">The same recorded commands for all three. Typical error 0.44 → 0.23 rad/s</p><div id="c-yaw"></div></div>
+<div class="chart"><h3>Speed: the real car speeds up slowly in curves</h3><p class="sub">Typical error 0.17 → 0.11 m/s</p><div id="c-speed"></div></div>
+</div>
+
+<div class="grid2 pair" style="margin-top:14px">
+<div><div class="tw"><table>
+<thead><tr><th>Value</th><th class="num">Simulator</th><th class="num">Real car</th></tr></thead>
+<tbody>
+<tr><td>Dead time of the steering</td><td class="num">0.06 s</td><td class="num">0.13 s</td></tr>
+<tr><td>Speed of the servo</td><td class="num">3.2 rad/s</td><td class="num">1.6 rad/s</td></tr>
+<tr><td>Curve for the same command</td><td class="num">100 %</td><td class="num">83 %</td></tr>
+<tr><td>Speeding up</td><td class="num">≤ 9.5 m/s²</td><td class="num">≈ 1 m/s²</td></tr>
+<tr><td>Braking</td><td class="num">≤ 9.5 m/s²</td><td class="num">≈ 4 m/s²</td></tr>
+<tr><td>Pulls to one side</td><td class="num">0</td><td class="num">0.015 rad right</td></tr>
+</tbody></table></div>
+<p><b>Is the search right?</b> I tested it where the answer is known: in the simulator with <code>car_model</code>. It found steering 0.84 (true 0.83), speed 1.021 (1.02), accelerating 0.99 (1.0), braking 3.84 (4.0) and the delay to 3 ms.</p></div>
+<div><h3 style="margin-top:12px">What follows for us</h3>
+<ul class="pl">
+<li><b>The MPC must know the delay.</b> At 2 m/s the car drives 20 cm before it reacts (section 9).</li>
+<li><b>The hairpins need all the steering.</b> A command of 0.4 rad gives only 0.33 rad on the car. Our settings now allow 0.5.</li>
+<li><b>avz2 has a hairpin that is too tight</b> for the real car: 1.73 1/m, it can do about 1.3. It swings wide there.</li>
+<li><b>The raceline brakes too late.</b> See the last chart of this section.</li>
+</ul></div>
+</div>
+
+<div class="grid2 pair">
+<div class="chart"><h3>60 drawn cars: no two are the same</h3><p class="sub">Every run of the tuner and every quick race gets another one. A dot is the value of one car</p><div id="c-worlds"></div></div>
+<div class="chart"><h3>With real braking the lap takes 73 % longer, but the car can drive it</h3><p class="sub">Same line on avz2, another speed plan. Made with <code>raceline avz2 --brake 4 --accel 2 --lat 4</code></p><div id="c-raceline"></div></div>
+</div>
+</div>
+</section>
+
+<section id="tuner" class="band">
+<div class="wrap">
+<h2>6. The autotuner: 60 trials in 15 minutes</h2>
+<p class="intro">It only knows the name of a node and a file with ranges. So the same program tunes pure pursuit, the MPC and the fallback.</p>
+<div class="scroll"><div id="d-tune"></div></div>
+
+<h3 class="sub3">The score: fast, even, close to the line, calm</h3>
+<div class="fx"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>J</mi><mo>&#x0003D;</mo><msub><mover><mi>t</mi><mo stretchy="true">&#x000AF;</mo></mover><mrow><mi>l</mi><mi>a</mi><mi>p</mi></mrow></msub><mo>&#x0002B;</mo><mi>&#x003BB;</mi><mspace width="0.167em" /><msub><mi>&#x003C3;</mi><mrow><mi>l</mi><mi>a</mi><mi>p</mi></mrow></msub><mo>&#x0002B;</mo><msub><mi>w</mi><mi>d</mi></msub><mspace width="0.167em" /><mo>max</mo><mrow><mo stretchy="true" fence="true" form="prefix">&#x0007C;</mo><mi>d</mi><mo stretchy="true" fence="true" form="postfix">&#x0007C;</mo></mrow><mo>&#x0002B;</mo><msub><mi>w</mi><mi>s</mi></msub><mspace width="0.167em" /><mover><mrow><mrow><mo stretchy="true" fence="true" form="prefix">&#x0007C;</mo><mover><mi>&#x003B4;</mi><mo>&#x002D9;</mo></mover><mo stretchy="true" fence="true" form="postfix">&#x0007C;</mo></mrow></mrow><mo accent="true">&#x02015;</mo></mover><mspace width="2em" /><mtext>failed&#x000A0;run:&#x000A0;</mtext><mi>J</mi><mo>&#x0003D;</mo><mn>60</mn><mo>&#x0002B;</mo><mn>60</mn><mspace width="0.167em" /><mo stretchy="false">&#x00028;</mo><mn>1</mn><mo>&#x02212;</mo><mtext>progress</mtext><mo stretchy="false">&#x00029;</mo></mrow></math></div>
+<dl class="sym"><dt>t̄<sub>lap</sub>, σ<sub>lap</sub></dt><dd>mean and spread of the lap times, λ = 1</dd><dt>max |d|</dt><dd>largest distance to the raceline: 10 cm cost as much as 0.1 s (w<sub>d</sub> = 1)</dd><dt>|δ̇|</dt><dd>how nervous the steering is (w<sub>s</sub> = 0.2)</dd><dt>progress</dt><dd>how far the car came, 0 to 1. A crash late in the run is a little better than one at the start, so the tuner also learns from crashes</dd></dl>
+<div class="spec"><dl>
+<dt>What</dt><dd>One trial: set the parameters, drive 6 runs of 2 laps, each with another car, score them, suggest the next. All trials get the same six cars, so the comparison is fair. The first failed run ends the trial. Six trials drive at the same time, each in its own simulator.</dd>
+<dt>Why 6 runs</dt><dd>With 3 cars per trial, all of the best five were too fast and hit a wall with 1 or 2 of 10 new cars. With 6 there is at least one winner that never fails.</dd>
+<dt>Why a final check</dt><dd>The best of 60 noisy trials is always partly lucky. So the best five and the hand values drive 10 runs with new cars, and <b>only this table decides</b>.</dd>
+</dl></div>
+
+<h3 class="sub3">Pure pursuit: three numbers, 9 % faster</h3>
+<div class="grid2">
+<div>
+<p>Pure pursuit steers to a point on the raceline that is the look-ahead distance ℓ away. Exactly one circle leads there and starts in the direction of the car:</p>
+<div class="fx"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>&#x02113;</mi><mo>&#x0003D;</mo><mi>q</mi><mo>&#x0002B;</mo><mi>m</mi><mspace width="0.167em" /><mi>v</mi><mo>&#x0002C;</mo><mspace width="2em" /><mi>&#x003B4;</mi><mo>&#x0003D;</mo><mi>arctan</mi><mfrac><mrow><mn>2</mn><mi>L</mi><mspace width="0.167em" /><mi>y</mi></mrow><mrow><msup><mi>&#x02113;</mi><mn>2</mn></msup></mrow></mfrac><mo>&#x0002C;</mo><mspace width="2em" /><msub><mi>v</mi><mrow><mi>c</mi><mi>m</mi><mi>d</mi></mrow></msub><mo>&#x0003D;</mo><mi>k</mi><mo>&#x000B7;</mo><msub><mi>v</mi><mrow><mi>l</mi><mi>i</mi><mi>n</mi><mi>e</mi></mrow></msub></mrow></math></div>
+<dl class="sym"><dt>y</dt><dd>how far the point is to the left of the car’s own direction</dd><dt>q, m, k</dt><dd><code>l1_q</code>, <code>l1_m</code>, <code>speed_scale</code>: the three numbers that we look for</dd></dl>
+<p><b>Why:</b> this circle has the radius ℓ² / 2y, and a car with the steering angle δ drives a circle of radius L / tan δ (section 4). Both must be equal. A short ℓ follows the line closely but swings, a long ℓ is calm but cuts the corners.</p>
+</div>
+<figure style="margin:0"><svg class="diag" viewBox="0 0 560 250" role="img" aria-label="Pure pursuit: the car drives a circle to the point on the raceline that is the look-ahead distance away">
+<path d="M20 64 C 160 54 300 146 430 106 C 490 88 525 60 548 38" class="thin"/><text x="26" y="50">raceline</text>
+<path d="M80 196H520" class="thin"/><path d="M80 196L430 106" class="thin"/><path d="M430 196V106" class="thin"/>
+<path d="M80 196A725 725 0 0 0 430 106" class="trk"/>
+<rect x="52" y="184" width="58" height="24" rx="6" class="car"/>
+<circle cx="430" cy="106" r="7" class="dot"/><text x="444" y="128">the point it aims at</text>
+<text x="228" y="146">ℓ</text><text x="440" y="164">y</text>
+<text x="120" y="232">blue: the circle that it drives, radius ℓ² / 2y</text>
+</svg></figure>
+</div>
+<div class="tw"><table class="stack">
+<thead><tr><th>Parameter</th><th>What it does</th><th class="num">Range</th><th class="num">By hand</th><th class="num">Autotuned</th></tr></thead>
+<tbody>
+<tr><td><code>speed_scale</code></td><td>share of the raceline’s speed</td><td class="num">0.6–1.6</td><td class="num">1.10</td><td class="num">1.25</td></tr>
+<tr><td><code>l1_m</code></td><td>look further ahead when faster [s]</td><td class="num">0.05–0.5</td><td class="num">0.30</td><td class="num">0.185</td></tr>
+<tr><td><code>l1_q</code></td><td>look-ahead distance at standstill [m]</td><td class="num">0.3–1.2</td><td class="num">0.60</td><td class="num">0.836</td></tr>
+</tbody></table></div>
+<div class="grid2 pair">
+<div class="chart"><h3>The score falls quickly, then slowly</h3><p class="sub">Crosses at the top: a run failed. 28 of 60 trials, because the tuner searches at the edge</p><div id="c-converge"></div></div>
+<div class="chart"><h3>The speed decides almost everything</h3><p class="sub">How much of the differences between trials each parameter explains (fANOVA)</p><div id="c-share"></div></div>
+</div>
+<div class="chart"><h3>Final check: the three fastest trials fail with new cars</h3><p class="sub">One dot is one car. Cross: this car hit a wall. Trial 43 is the fastest one without a failure, so it wins</p><div id="c-check"></div></div>
+<div class="chart"><h3>The winner with 30 more cars, and on a map it was not tuned on</h3><p class="sub">Both have one failure in 30 on avz2. On lab_ws26 pure pursuit drives without the 2 m/s limit of the MPC</p><div id="c-new"></div></div>
+<div class="grid2 pair">
+<figure class="plain"><video src="media/dec_pp.mp4" poster="media/dec_pp.jpg" muted loop playsinline controls preload="metadata" aria-label="Video: the car with values set by hand and the car with autotuned values start together and drive three laps on avz2"></video><img class="poster" src="media/dec_pp.jpg" alt="Both cars on avz2 after 6 seconds, the autotuned one is ahead"><figcaption>Three laps with the same car. After three laps the autotuned values are 2.0 s ahead.</figcaption></figure>
+<div class="chart"><h3>Where the time comes from: faster everywhere, not only on the straight</h3><p class="sub">Second lap of both cars in the video</p><div id="c-lap"></div></div>
+</div>
+
+<h3 class="sub3">MPC: nothing to win at 2 m/s</h3>
+<p>The lab limits the MPC to 2 m/s, and at that speed Riyaz’s values already hold the line. 60 trials (23 minutes) found 0.1 s per lap. The faster trials got stuck with 2 of 10 new cars.</p>
+<div class="chart"><h3>Final check of the MPC</h3><p class="sub">lab_ws26, 10 new cars. Cross: got stuck</p><div id="c-mpc"></div></div>
+<p class="note"><b>His values stay.</b> In 120 quick races with boxes and an opponent the tuned values (trial 23) touched something 7 times, his never. The tuner had only seen an empty track. When the speed limit rises, tuning is worth another try, with obstacles on the track.</p>
+
+<h3 class="sub3">Fallback: a winner that only wins where it was tuned</h3>
+<div class="tw"><table class="stack">
+<thead><tr><th>Study</th><th>Alone on lab_ws26 with two boxes</th><th>In other situations</th><th>Decision</th></tr></thead>
+<tbody>
+<tr><td>Tuned at 2 m/s</td><td>won clearly there</td><td>at 1 m/s it failed in 25 of 60 races on the same track</td><td>dropped, study repeated with speeds from 0.7 to 2 m/s</td></tr>
+<tr><td>Tuned at 0.7 to 2 m/s (29 minutes)</td><td>19.14 → 18.49 s per lap, 0 of 10 failed for both</td><td>in 660 quick races it failed 28 times, the hand values 19 times</td><td>hand values stay</td></tr>
+</tbody></table></div>
+<p>So the tuner is a good tool to find out that a setting is already fine. The lesson for the car: check every winner in a situation that it was not tuned for, before it drives.</p>
+</div>
+</section>
+
+
+<section id="planner" class="band alt">
+<div class="wrap">
+<h2>7. The planner: opponent and boxes in one plan</h2>
+<p class="intro">Shan’s first version put one curve beside one obstacle. That worked well for one obstacle. With an opponent and two boxes, 3 of 5 races ended in a contact. I kept the interface and wrote the part that finds the path again.</p>
+<div class="spec"><dl>
+<dt>What</dt><dd>Every 40 ms: a path past everything that is in the way, or the answer “stay behind it”.</dd>
+<dt>Why again</dt><dd>One centimetre of noise in the width of a box made the old planner drop it. Every new plan pushed the swerve further ahead until it was too tight. And the front corner of the car touched the wall, because only the rear axle was checked.</dd>
+<dt>Other ways</dt><dd>Keep the polynomials and add more rules (tried first: still 2 of 5 races). Search a grid of paths (safe, but jumps between two paths). Let the MPC find the way alone (it finds one side and never looks at the other).</dd>
+</dl></div>
+
+<h3 class="sub3">Step 1: where do we meet it?</h3>
+<p>A box stands still. A moving car is met where it will be. While we close a gap of Δs metres, it drives on, and we need more road:</p>
+<div class="fx"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>t</mi><mrow><mi>m</mi><mi>e</mi><mi>e</mi><mi>t</mi></mrow></msub><mo>&#x0003D;</mo><mfrac><mrow><mi>&#x00394;</mi><mi>s</mi></mrow><mrow><mi>v</mi><mo>&#x02212;</mo><msub><mi>v</mi><mrow><mi>o</mi><mi>p</mi><mi>p</mi></mrow></msub></mrow></mfrac><mo>&#x0002C;</mo><mspace width="2em" /><msub><mi>s</mi><mrow><mi>m</mi><mi>e</mi><mi>e</mi><mi>t</mi></mrow></msub><mo>&#x0003D;</mo><mi>v</mi><mspace width="0.167em" /><msub><mi>t</mi><mrow><mi>m</mi><mi>e</mi><mi>e</mi><mi>t</mi></mrow></msub><mo>&#x0003D;</mo><mi>&#x00394;</mi><mi>s</mi><mspace width="0.167em" /><mfrac><mrow><mi>v</mi></mrow><mrow><mi>v</mi><mo>&#x02212;</mo><msub><mi>v</mi><mrow><mi>o</mi><mi>p</mi><mi>p</mi></mrow></msub></mrow></mfrac></mrow></math></div>
+<p>With 2 m/s against 1 m/s, a car 1.5 m ahead is met after 3 m. The planner blocks the whole stretch from the moment our nose reaches its tail until our tail has left its nose. If we are less than 0.5 m/s faster, there is no overtake.</p>
+
+<h3 class="sub3">Step 2: on which side? Try them all</h3>
+<div class="grid2">
+<div><p>For each of the nearest four obstacles there are three answers: left, right, or stay behind. With an opponent and a box that makes 3 × 3 = 9 combinations. Each one leaves a corridor of free d. A combination without room is out.</p>
+<p>The picture shows a real moment from the race in the video. Five of nine combinations have no room. Of the other four the planner takes “right of both”: it is the only one that leaves nothing in front of us. If several do, the smoothest one wins.</p>
+<p>The cost is the value of the elastic band: how far away from the raceline and how sharp.</p></div>
+<div class="chart"><h3>Nine combinations, four are possible, one is taken</h3><p class="sub">lab_ws26, 2.8 s after the start. <span class="web">Point at a line for its cost</span></p><div id="c-ways"></div></div>
+</div>
+
+<h3 class="sub3">Step 3: the smoothest line through the corridor</h3>
+<div class="chart"><h3>The corridor of the chosen way, unrolled</h3><p class="sub">Grey: not free for the middle of our car. It keeps 15 cm to obstacles and 10 cm to walls, plus half its width</p><div id="c-corridor"></div></div>
+<p>The limits are springs that only push when they are touched. The solver looks which ones touch, solves one small linear system, and looks again. After 5 to 10 rounds nothing changes any more. If the line still sticks out, there is no room: this combination is out. The front bumper has its own limits, because it swings out when the car turns.</p>
+
+<h3 class="sub3">The rules around it, and why each one is there</h3>
+<div class="tw"><table class="stack">
+<thead><tr><th>Rule</th><th>What happened without it</th></tr></thead>
+<tbody>
+<tr><td>A new plan keeps the first 0.15 s of the last one</td><td>every plan started a new swerve at the car, always a bit later and sharper</td></tr>
+<tr><td>A new overtake needs reserve, and 4 plans in a row</td><td>the car started passes that did not work out when the opponent was a little faster</td></tr>
+<tr><td>A path that goes on may miss 5 cm of the margins, a new one only 2 cm</td><td>1 cm of noise changed the decision in every other plan</td></tr>
+<tr><td>Less than 1.5 s before an obstacle its side is fixed</td><td>the car changed sides right in front of a box</td></tr>
+<tr><td>If a box stops us, half the distance is enough, at 0.6 m/s</td><td>the car stood in front of a box for ever, with 10 cm of free space</td></tr>
+<tr><td>What is beside us stays on its side</td><td>the car cut in on the inside of a hairpin</td></tr>
+<tr><td>No new overtake in a hairpin or if a box closes the way behind the opponent</td><td>it had to stop beside the other car</td></tr>
+<tr><td>The planner names whom it does not pass</td><td>the MPC took the room beside a slower car for a way through</td></tr>
+</tbody></table></div>
+
+<h3 class="sub3">How it looks in RViz</h3>
+<div class="steps4">
+<div><img src="media/dec_rviz1.png" alt="RViz: our blue car follows the orange opponent in the left curve"><p><b>1.</b> Our car (blue) follows the opponent. Red dots: the LiDAR scan. Pink: where the tracker expects the opponent in the next second.</p></div>
+<div><img src="media/dec_rviz2.png" alt="RViz: a yellow path leads past the opponent and through a box"><p><b>2.</b> A path (yellow) past the opponent. It leads through the box, because the opponent still hides it from the LiDAR.</p></div>
+<div><img src="media/dec_rviz3.png" alt="RViz: the new path leads between box and inner wall"><p><b>3.</b> Now the box is in sight. The new path goes between the box and the inner wall.</p></div>
+<div><img src="media/dec_rviz4.png" alt="RViz: our car is beside the opponent and the box"><p><b>4.</b> Past both. The box was on our left, the opponent behind it.</p></div>
+</div>
+
+<h3 class="sub3">Result</h3>
+<div class="grid2 pair">
+<div class="chart"><h3>How close do we get to the opponent?</h3><p class="sub">Smallest distance in each of 420 quick races (lab_ws26 and avz2) in metres. 29 more races stayed farther than 1 m</p><div id="c-closest"></div></div>
+<div><h3 style="margin-top:14px">Planner before and after</h3>
+<div class="tw"><table>
+<thead><tr><th>Race test, 10 laps</th><th class="num">Before</th><th class="num">Now</th></tr></thead>
+<tbody>
+<tr><td>Races without contact</td><td class="num">2 of 5</td><td class="num">30 of 30</td></tr>
+<tr><td>Overtakes per race</td><td class="num">3.2</td><td class="num">2.1</td></tr>
+<tr><td>Lap time</td><td class="num">11.2–13.3 s</td><td class="num">10.6–20.7 s</td></tr>
+</tbody></table></div>
+<p>It overtakes less often than before, because it only starts a pass that it can finish. The laps of 17 to 20 s are races behind an opponent that it never gets past.</p>
+<p><b>No contact in 420 quick races, but it was close.</b> In 9 of 10 races we keep 13 cm or more. The closest pass was 3 mm: that car pulls to the right by 0.02 rad and turns more sharply than Schumacher, so it drove 10 cm inside its path in a hairpin. The same race without the pull leaves 5 cm, with the steering of Schumacher 7 cm. So the steering must be measured before the first race with the real car.</p></div>
+</div>
+</div>
+</section>
+
+<section id="perception" class="band">
+<div class="wrap">
+<h2>8. Perception and tracker: small changes that kept the opponent an opponent</h2>
+<p class="intro">Shan’s detector and tracker were good in every single test. The races with boxes showed cases that none of them had: a car right beside a box, and a car right beside us.</p>
+<div class="tw"><table class="stack">
+<thead><tr><th>Change</th><th>Why</th><th>How</th></tr></thead>
+<tbody>
+<tr><td>A car beside a box stays a car</td><td>both became one object, the track of the opponent jumped onto the box and the planner cut in</td><td>objects are split wherever beams went through between two points and hit something farther away</td></tr>
+<tr><td>A car beside us stays in the list</td><td>the LiDAR sees 270°. We forgot the car that we were just passing</td><td>a track outside the field of view or behind a wall lives on for 2 s</td></tr>
+<tr><td>The edges of a box are smoothed</td><td>one noisy scan opened or closed a gap for the planner</td><td>a box grows quickly and shrinks slowly</td></tr>
+<tr><td>Real ends and cut-off ends</td><td>a car that is half hidden was put in the wrong place</td><td>an end that is cut off by the view does not count, the car grows from its real end</td></tr>
+<tr><td>NaN poses are ignored</td><td>one of them stopped both nodes for good</td><td>a check before the pose is used</td></tr>
+<tr><td>One thread for the linear algebra</td><td>90 % of a CPU core for matrices of size 4 × 4</td><td><code>OPENBLAS_NUM_THREADS=1</code> in the launch files: 13 %</td></tr>
+</tbody></table></div>
+<figure class="shot"><img src="media/dec_report_tracker.png" alt="Page of the report tool: position and speed of the tracked opponent against the simulator, and the error of the prediction" width="1400" height="993"><figcaption>One page of the report tool, from a recorded race of 10 laps: tracker against the truth of the simulator. The opponent was found in 98.1 % of the scans. The error of the position is 1.3 cm along and 1.8 cm across the track, of the speed 0.22 m/s. One second ahead the prediction is wrong by 13 cm along and 5 cm across.</figcaption></figure>
+</div>
+</section>
+
+<section id="mpc" class="band alt">
+<div class="wrap">
+<h2>9. Changes in the MPC: know the delay, trust the path, ask before driving on</h2>
+<p class="intro">Riyaz’s model, weights and solver are as they were. The changes are around them: what the MPC knows about the car, and what it does beside an obstacle.</p>
+<div class="grid2">
+<div>
+<h3>Plan from where the car will be</h3>
+<p>A command needs about 0.1 s until the wheels move. The MPC used to plan from where the car is now. At 2 m/s it was 20 cm further when the plan began. Now it first drives the model through the commands that are still on their way:</p>
+<div class="fx"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mover accent="true"><mi>x</mi><mo>&#x0005E;</mo></mover><mo stretchy="false">&#x00028;</mo><mi>t</mi><mo>&#x0002B;</mo><mi>&#x003C4;</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mi>x</mi><mo stretchy="false">&#x00028;</mo><mi>t</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0002B;</mo><msubsup><mo>&#x0222B;</mo><mi>t</mi><mrow><mi>t</mi><mo>&#x0002B;</mo><mi>&#x003C4;</mi></mrow></msubsup><mi>f</mi><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mi>x</mi><mo>&#x0002C;</mo><mspace width="0.167em" /><msub><mi>u</mi><mrow><mi>s</mi><mi>e</mi><mi>n</mi><mi>t</mi></mrow></msub><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow><mi>d</mi><mi>t</mi><mo>&#x0002C;</mo><mspace width="2em" /><mi>&#x003C4;</mi><mo>&#x0003D;</mo><mn>0.1</mn><mtext>&#x000A0;s</mtext></mrow></math></div>
+<p>f is the bicycle model of section 4, u<sub>sent</sub> are the commands of the last 0.1 s. In 120 quick races 119 end well with it and 115 without. The effect grows with the speed.</p>
+</div>
+<div>
+<h3>May I drive again?</h3>
+<p>After a failure the fallback drives. Before the MPC gets the car back, it makes a trial plan from the current place. It only takes over if this plan leads past everything with 10 cm of room. Else the fallback goes on and the question comes again 0.1 s later.</p>
+<p>Before that change it got the car back in front of a box and touched it in 3 of 60 races. Now: 0 of 180.</p>
+</div>
+</div>
+<div class="tw" style="margin-top:20px"><table class="stack">
+<thead><tr><th>Change</th><th>What happened before</th></tr></thead>
+<tbody>
+<tr><td>On the planner’s path only a real hit counts (<code>path_gap</code>)</td><td>it braked beside boxes that it could pass</td></tr>
+<tr><td>On that path the steering may move faster (<code>path_w_omega</code> 0.1 instead of 0.5)</td><td>it cut a tight path and touched a box</td></tr>
+<tr><td>Its distance to the wall never cuts off the planner’s path</td><td>two limits contradicted each other beside a box: it stood there although it had a path</td></tr>
+<tr><td>It stays behind everything that the planner does not pass</td><td>it squeezed past the opponent while the planner wanted to wait</td></tr>
+<tr><td>It gives up after three slow solves in a row, not after one</td><td>a busy computer started the fallback</td></tr>
+<tr><td><code>solver.reset()</code> at every restart</td><td>after one NaN it never found a solution again</td></tr>
+<tr><td>An obstacle whose end lies before its start (noise) has the length 0</td><td>it counted as one whole lap, and the car stopped for nothing</td></tr>
+</tbody></table></div>
+</div>
+</section>
+
+<section id="fallback" class="band">
+<div class="wrap">
+<h2>10. When something fails: the fallback drives, the MPC may try again</h2>
+<p class="intro">There are two kinds of failures. Some the controller node sees itself: the MPC crashes, sends NaN or finds no solution. Others only a watchdog sees: a wrong pose, a dead tracker, a controller that hangs.</p>
+<div class="scroll"><div id="d-hand"></div></div>
+<div class="tw"><table class="stack">
+<thead><tr><th>Problem</th><th>Who sees it</th><th>What happens</th></tr></thead>
+<tbody>
+<tr><td>MPC: exception, NaN, no solution, three slow solves in a row</td><td class="nb">controller node</td><td>fallback in the next tick (17 ms). After 3 s the MPC makes a trial plan. After 4 failures in a row the fallback stays until RB is pressed again</td></tr>
+<tr><td>Pose older than 0.3 s</td><td class="nb">controller node</td><td>fallback until new poses come, plus 1 s</td></tr>
+<tr><td>The scan does not fit the map at this pose, or the pose jumps by more than 0.3 m</td><td class="nb">health monitor</td><td>fallback while it lasts, plus 1 s</td></tr>
+<tr><td>Race: tracker or planner silent for 0.5 s</td><td class="nb">health monitor</td><td>the same. The fallback sees boxes and cars in the scan, the MPC would be blind</td></tr>
+<tr><td>The car should drive but stands still for 2 s</td><td class="nb">health monitor</td><td>the fallback backs up a little and drives around what is in the way</td></tr>
+<tr><td>The controller node hangs</td><td class="nb">health monitor</td><td>speed 0 after 0.1 s</td></tr>
+<tr><td>The fallback fails too</td><td class="nb">controller node</td><td>speed 0</td></tr>
+</tbody></table></div>
+<div class="chart"><h3>How long until the fallback drives?</h3><p class="sub">One dot is one injected fault, on the free track and in a race with two boxes. 17 ms are one tick. Where the signal just stops, the time is the waiting time that we chose: 0.3 s for the pose, 0.5 s for tracker and planner</p><div id="c-hand"></div></div>
+<div class="spec" style="margin-top:16px"><dl>
+<dt>Does the pose fit?</dt><dd>Take all beams of the scan, put them on the map at the current pose and count how many end within 20 cm of a wall. A good pose gives more than 90 %. Below 60 % for 0.12 s the pose is wrong. An opponent or a box in view costs only a few percent.</dd>
+<dt>Other ways</dt><dd>Trust the uncertainty that the localization reports (it is often sure and wrong). Compare with the wheel speed only (misses a slow drift).</dd>
+</dl></div>
+<figure class="plain" style="max-width:960px"><video src="media/dec_fail.mp4" poster="media/dec_fail.jpg" muted loop playsinline controls preload="metadata" aria-label="Video: the MPC fails four times during two laps, the fallback takes over each time and drives on past two boxes"></video><img class="poster" src="media/dec_fail.jpg" alt="The fallback drives, the free gap in the scan is shown"><figcaption>Two laps in which the test breaks the MPC again and again. Green: the fallback drives. The green area is the gap that it takes, the small dots are the scan.</figcaption></figure>
+
+<h3 class="sub3">Follow the gap, step by step</h3>
+<p>One scan from the simulator. The car looks up. A box is close in front of it on the left.</p>
+<div class="steps4" id="c-scan"></div>
+<p style="margin-top:18px">Step 4 is new. The old version aimed at the gap and drove. It did not check if its own corners get past the box on the way there. With the reactions of the real car it failed in 41 of 120 races, now in 2.</p>
+<div class="grid2">
+<div>
+<h3>How fast?</h3>
+<p>The smallest of three speeds: the allowed one, the one from which it can still stop, and the one that the tyres hold in this turn.</p>
+<div class="fx"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>v</mi><mrow><mi>s</mi><mi>t</mi><mi>o</mi><mi>p</mi></mrow></msub><mo>&#x0003D;</mo><msqrt><mrow><mn>2</mn><mspace width="0.167em" /><msub><mi>a</mi><mrow><mi>b</mi><mi>r</mi><mi>a</mi><mi>k</mi><mi>e</mi></mrow></msub><mspace width="0.167em" /><mo stretchy="false">&#x00028;</mo><mtext>free</mtext><mo>&#x02212;</mo><mtext>stop</mtext><mo stretchy="false">&#x00029;</mo></mrow></msqrt><mo>&#x0002C;</mo><mspace width="2em" /><msub><mi>v</mi><mrow><mi>t</mi><mi>u</mi><mi>r</mi><mi>n</mi></mrow></msub><mo>&#x0003D;</mo><msqrt><mrow><mfrac><mrow><msub><mi>a</mi><mrow><mi>l</mi><mi>a</mi><mi>t</mi></mrow></msub><mspace width="0.167em" /><mi>L</mi></mrow><mrow><mrow><mo stretchy="true" fence="true" form="prefix">&#x0007C;</mo><mi>tan</mi><mi>&#x003B4;</mi><mo stretchy="true" fence="true" form="postfix">&#x0007C;</mo></mrow></mrow></mfrac></mrow></msqrt></mrow></math></div>
+<dl class="sym"><dt>free</dt><dd>how far the whole car can drive on this arc</dd><dt>stop</dt><dd>it stands 0.2 m before a wall</dd><dt>a<sub>brake</sub>, a<sub>lat</sub></dt><dd>4 m/s² each</dd></dl>
+<p>v<sub>stop</sub> is the braking distance v²/2a solved for v. v<sub>turn</sub> comes from a = v²/r with r = L / tan δ.</p>
+</div>
+<div>
+<h3>Which arc is free enough?</h3>
+<p>Of 42 steering angles it takes the one closest to the aim that has at least this much free way:</p>
+<div class="fx"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mtext>need</mtext><mo>&#x0003D;</mo><mtext>stop</mtext><mo>&#x0002B;</mo><mi>v</mi><mspace width="0.167em" /><msub><mi>t</mi><mrow><mi>t</mi><mi>u</mi><mi>r</mi><mi>n</mi></mrow></msub><mo>&#x0002B;</mo><mfrac><mrow><msup><mi>v</mi><mn>2</mn></msup></mrow><mrow><mn>2</mn><mspace width="0.167em" /><msub><mi>a</mi><mrow><mi>b</mi><mi>r</mi><mi>a</mi><mi>k</mi><mi>e</mi></mrow></msub></mrow></mfrac></mrow></math></div>
+<p>That is room to stop, plus 0.3 s until the wheels have turned. In the picture the need is 0.53 m, but the wanted arc is free for only 0.39 m. If no arc is free enough with the full margin, it squeezes through slowly. If nothing is free, it stops and backs up.</p>
+</div>
+</div>
+<div class="grid2 pair">
+<div class="chart"><h3>A fallback with 2 m/s touches more</h3><p class="sub">120 to 180 races per dot. In the first two lines the MPC fails every 2 to 8 s. The axis starts at 60 %</p><div id="c-slow"></div></div>
+<figure class="plain"><video src="media/dec_stuck.mp4" poster="media/dec_stuck.jpg" muted loop playsinline controls preload="metadata" aria-label="Video: the car stands in front of a box, backs up twice and drives around it"></video><img class="poster" src="media/dec_stuck.jpg" alt="The fallback backs up in front of a box"><figcaption>Placed 0.35 m in front of a box, the car cannot steer around it. After 2 s the fallback backs up, turns the nose to the free side and drives around. From 0.55 to 1.1 m it got past in 12 of 12 tests after 1.2 to 7.9 s.</figcaption></figure>
+</div>
+<p class="note"><b>So the fallback drives 0.7 m/s.</b> Between 0.7 and 1.4 m/s the differences can be chance, so we take the slowest: it only has to bring the car on for some seconds. One gap stays: if the MPC fails in the middle of an overtake, the fallback drives on beside the opponent, does not know that it moves, and may touch it (11 of 459 failures).</p>
+</div>
+</section>
+
+<section id="tests" class="band alt">
+<div class="wrap">
+<h2>11. Tests: from twenty seconds to twenty minutes</h2>
+<p class="intro">Four levels, each slower and closer to the real car. A change must pass one level before it goes to the next. That is the reason why so many ideas could be tried in one day.</p>
+<div class="scroll"><div id="d-tests"></div></div>
+<div class="spec" style="margin-top:14px"><dl>
+<dt>quick_race</dt><dd>The real MPC, tracker and planner in one Python process, without ROS. The car has the dynamics of the simulator plus the car model. Only the perception is simple: noisy boxes instead of scans. 60 races of 2 laps take one minute. A bad race can be repeated exactly and printed step by step (<code>--only 13 --watch</code>).</dd>
+<dt>race_test</dt><dd>All nodes in the simulator: 5 races of 10 laps with other boxes and another opponent each time. It counts contacts with the true positions.</dd>
+<dt>failure_test</dt><dd>Drives, then breaks one thing: 11 kinds of faults at 3 places, also 1.5 m in front of a box. It measures when the fallback drives and if the car touches anything.</dd>
+<dt>Why not only the simulator?</dt><dd>8 minutes for 5 races is too slow to compare ideas. And 5 races are too few: a mistake that happens in 1 of 50 races stays hidden.</dd>
+</dl></div>
+<div class="chart"><h3>What still goes wrong: share of quick races that did not end well</h3><p class="sub">2340 races, all measured again for this report. Every race has another car. In red: touched the opponent, a box or a wall. <span class="web">Point at a bar for the details</span></p><div id="c-races"></div></div>
+<p>The first two rows are the normal race: 419 of 420 end well, one car got stuck. The others are made to be hard. Three stand out:</p>
+<ul class="pl">
+<li><b>Half speed with a wide car:</b> at 1 m/s we are hardly faster than the opponent, which was slowed down too, and the wide car has little room.</li>
+<li><b>A box right behind the hairpin</b> comes into view when it is almost too late. The rule for our own events: don’t put one there.</li>
+<li><b>The fallback beside an opponent:</b> it does not know that the other car moves.</li>
+</ul>
+<details class="tv keep" open style="margin-top:20px"><summary>All 30 races of the race test</summary>
+<div class="tw"><table class="stack" id="t-races">
+<thead><tr><th>Scene</th><th>Opponent: speed, side</th><th>Boxes s:d [m]</th><th class="num">Mean lap [s]</th><th class="num">Overtakes</th><th class="num">Closest [m]</th><th class="num">Contacts</th></tr></thead><tbody></tbody></table></div>
+<p style="color:var(--mute)">Every scene was driven twice, both results are shown. The simulator is not repeatable to the millisecond, so the same scene can end with 3 or with 0 overtakes. The speed of the opponent is relative to ours.</p></details>
+</div>
+</section>
+
+<section id="tools" class="band">
+<div class="wrap">
+<h2>12. Tools: from the first check to the report</h2>
+<p class="intro">Everything around the controllers is in one package, <code>real_car</code>. Each tool is one command, and it explains itself at the top of its file. <code>rc.sh</code> starts them from the laptop.</p>
+<div class="tw"><table class="stack">
+<thead><tr><th>Tool</th><th>What it does</th><th>Where</th></tr></thead>
+<tbody>
+<tr class="grp"><th colspan="3">Before driving</th></tr>
+<tr><td><code>car_check</code></td><td>checklist: sensors, battery, localization, raceline, speed. Every line says OK or what is wrong</td><td>car, simulator</td></tr>
+<tr><td><code>measure</code></td><td>drives circles, starts and brakes: real steering angle, delay, braking</td><td>car, simulator</td></tr>
+<tr><td><code>fit_car</code></td><td>finds the same values, and more, in any recording</td><td>laptop</td></tr>
+<tr><td><code>ftg_view</code></td><td>shows what the fallback makes of recorded scans, before it drives for the first time</td><td>laptop</td></tr>
+<tr><td><code>raceline</code></td><td>calculates the raceline for the braking that the car really has</td><td>laptop</td></tr>
+<tr class="grp"><th colspan="3">While driving</th></tr>
+<tr><td><code>team_launch.xml</code></td><td>starts everything with one command: MPC, pure pursuit, race with opponent, or only the sensors</td><td>car, simulator</td></tr>
+<tr><td><code>health_monitor</code></td><td>watches topics, pose and controller, asks for the fallback or brakes (<a href="#fallback">section 10</a>)</td><td>car, simulator</td></tr>
+<tr><td><code>speed</code></td><td>speed ladder: <code>speed 50</code>, <code>speed +</code>, <code>speed -</code>, in percent of the raceline speed</td><td>car, simulator</td></tr>
+<tr><td><code>record</code></td><td>records all topics that the report needs, and says what is missing</td><td>car, simulator</td></tr>
+<tr><td><code>pure_pursuit</code></td><td>simple controller, the reference for the MPC</td><td>car, simulator</td></tr>
+<tr class="grp"><th colspan="3">Afterwards</th></tr>
+<tr><td><code>report</code></td><td>turns a recording into a PDF: laps, distance to the line, solver, tracker error</td><td>laptop</td></tr>
+<tr><td><code>plot_study</code></td><td>draws the figures of a tuning run</td><td>laptop</td></tr>
+<tr class="grp"><th colspan="3">Only in the simulator</th></tr>
+<tr><td><code>autotune</code></td><td>finds the parameters of a controller (<a href="#tuner">section 6</a>)</td><td>simulator</td></tr>
+<tr><td><code>quick_race</code>, <code>race_test</code>, <code>failure_test</code></td><td>the tests of <a href="#tests">section 11</a></td><td>simulator</td></tr>
+<tr><td><code>scenario</code></td><td>makes a copy of a map with boxes on the track. For the car they are unknown obstacles</td><td>simulator</td></tr>
+</tbody></table></div>
+
+<h3 class="sub3">What they show</h3>
+<figure class="shot"><img src="media/dec_report_overview.png" alt="First page of a report: 10 laps, mean 12.58 s, best 10.13 s, the best lap on the map, a table of all laps and the lap times" width="1400" height="993"><figcaption><b>report</b>, first page, from a recorded race of 10 laps. In laps 3, 6 and 9 our car was held up behind the opponent, which drove 0.96 m/s: 17.8 s instead of 10.1 to 10.6 s. Then it passed.</figcaption></figure>
+<div class="grid2 pair">
+<figure class="shot"><img src="media/dec_report_controller.png" alt="Controller page of the report: solve time of the MPC and time between two ticks" width="1400" height="645"><figcaption><b>report</b>, controller page of the same race. The MPC needs 0.3 ms per solve, in 99 % of the ticks less than 0.6 ms, once 9.6 ms. 14 of 8532 ticks came late.</figcaption></figure>
+<figure class="shot"><img src="media/dec_fit_car.png" alt="Speed and yaw rate of the real car and of the simulated car with the found values" width="1400" height="827"><figcaption><b>fit_car</b> with the recording of the real car from 3 November. The turn rate fits well. The speed follows the average, but not every swing.</figcaption></figure>
+</div>
+<figure class="shot"><img src="media/dec_ftg_scans.png" alt="Twelve scans with the gap, the aim and the steering of the fallback" width="1400" height="1178"><figcaption><b>ftg_view</b> with a recording from the simulator: twelve moments, the gap that the fallback takes, the point it aims at and where it steers. We look at the same picture with real scans before the fallback drives the real car.</figcaption></figure>
+</div>
+</section>
+
+<section id="problems" class="band alt">
+<div class="wrap">
+<h2>13. Problems found, and ideas that did not work</h2>
+<p class="intro">The tests found most of these problems. While the car is driving they are hard to see. More of them are in the tables of sections <a href="#planner">7</a> to <a href="#mpc">9</a>.</p>
+<div class="tw"><table class="stack">
+<thead><tr><th>Problem</th><th>What happened</th><th>Solution</th></tr></thead>
+<tbody>
+<tr><td>Parameters got lost</td><td>the tuner set 21 values at once and up to 69 % never arrived. The node reported the new value and drove with the old one</td><td>the queue of <code>parameter_handler</code> holds 1000 messages, not 10</td></tr>
+<tr><td>Cars and boxes in the wrong place</td><td>in the simulator our car saw them up to 0.25 m beside their place</td><td>the rays to them started at the middle of the car, now they start at the LiDAR</td></tr>
+<tr><td>One pose with NaN ended three nodes</td><td>detector, tracker and planner were gone, the MPC drove blind into a box, 3 of 3 times</td><td>they check the pose before they use it</td></tr>
+<tr><td>The MPC never recovered from NaN</td><td>after one such value it found no solution any more</td><td><code>solver.reset()</code> before every restart</td></tr>
+<tr><td>Dead localization</td><td>the controller drove on with the last pose, into the wall 6 of 6 times</td><td>a pose older than 0.3 s starts the fallback</td></tr>
+<tr><td>The car came back too early</td><td>the MPC got it back right in front of a box, contact in 3 of 60 races</td><td>first a trial plan, then the car (<a href="#mpc">section 9</a>)</td></tr>
+<tr><td>The tracker used 90 % of a CPU core</td><td>many threads for matrices of size 4 × 4, on a computer that also has to run the MPC</td><td>one thread: 13 %</td></tr>
+<tr><td>The opponent became a box</td><td>its track jumped onto the box beside it and our car cut in</td><td>objects are split where beams go through between them</td></tr>
+<tr><td>The raceline brakes too late</td><td>the planner of the stack assumes 12 m/s², the real car brakes with about 4</td><td>the tool <code>raceline</code> plans with the measured value</td></tr>
+<tr><td>Not enough steering</td><td>the hairpins need 1.23 1/m. With a command of 0.4 rad the real car turns only about 1.05 1/m</td><td>0.5 rad for MPC and fallback</td></tr>
+<tr><td>The newest acados needs Python 3.11</td><td>its installation failed in the container, which has Python 3.10</td><td>fixed to the last version before that change, <code>346d5a8ac</code></td></tr>
+<tr><td>An example in my README was wrong</td><td>found while making this report: the opponent of the example drove into the second box</td><td>both boxes on the same side: <code>5:-0.2 15:-0.2</code></td></tr>
+</tbody></table></div>
+
+<h3 class="sub3">Tried and dropped</h3>
+<p>These ideas cost time too. They are here so that nobody has to try them again without a reason.</p>
+<div class="tw"><table class="stack">
+<thead><tr><th>Idea</th><th>What came out</th><th>Decision</th></tr></thead>
+<tbody>
+<tr><td>Autotuned values for the MPC</td><td>1 % faster alone, but 7 contacts in 120 races, Riyaz’s values 0</td><td>his values stay</td></tr>
+<tr><td>Fallback tuned at 2 m/s only</td><td>best there, but 25 of 60 races failed at 1 m/s</td><td>tuned again for 0.7 to 2 m/s</td></tr>
+<tr><td>The second study of the fallback</td><td>28 failures in 660 races, the values set by hand 19</td><td>hand values stay</td></tr>
+<tr><td>Only 3 cars per trial</td><td>all of the best five were too fast and hit a wall with 1 or 2 of 10 new cars</td><td>6 cars per trial</td></tr>
+<tr><td>More rules for the old planner</td><td>still only 2 of 5 races without contact</td><td>new path part</td></tr>
+<tr><td>The MPC checks its own plan for contacts; the planner plans with only 3 m/s² sideways</td><td>no better</td><td>not built in</td></tr>
+<tr><td>Longer wheelbase in the MPC (0.37 m), because the car turns less</td><td>58 of 60 races ok, before 60 of 60</td><td>stays 0.33 m</td></tr>
+<tr><td>Gentler paths: 1.15 instead of 1.3 1/m</td><td>59 of 60</td><td>stays 1.3</td></tr>
+<tr><td>More distance to obstacles: 20 instead of 15 cm</td><td>59 and 57 of 60</td><td>stays 15 cm</td></tr>
+</tbody></table></div>
+<p>About the last three: with 60 races, a difference of one or two can be chance. None of them looked better, so nothing changed.</p>
+</div>
+</section>
+
+<section id="limits" class="band">
+<div class="wrap">
+<h2>14. Limits and next steps: now it needs the car</h2>
+<p class="intro">The simulator can no longer tell us much more. These limits are known, and the open points all need the real car.</p>
+<div class="grid2 pair">
+<div>
+<h3 class="sub3" style="margin-top:.4em">What it cannot do</h3>
+<ul class="pl">
+<li><b>A very slow opponent counts as a box.</b> Below 0.6 m/s the tracker says “stands still”, and we may cut in too early. In a test it should drive at least 0.8 m/s.</li>
+<li><b>Boxes that come into view late.</b> The car may stop too close to steer around. After 2 s the fallback backs up. The LiDAR does not see what is right behind the car, so people must keep away from there.</li>
+<li><b>No overtaking in hairpins,</b> and none if we are less than 0.5 m/s faster.</li>
+<li><b>The MPC trusts its steering.</b> A car that pulls to one side by 0.02 rad and turns more sharply than usual drove 10 cm beside its path in a hairpin. That is most of our distance to the opponent.</li>
+<li><b>The fallback knows no map and no speeds.</b> It may touch a moving opponent, and in an open room (avz2) it does not find the way around.</li>
+<li><b>The opponent in the tests is simple.</b> It follows its line at constant speed and never reacts to us. A real one will.</li>
+</ul>
+</div>
+<div>
+<h3 class="sub3" style="margin-top:.4em">What only the car can answer</h3>
+<ul class="pl">
+<li><b>How wide is it?</b> With everything that sticks out. Planner and fallback need this first.</li>
+<li><b>How does it react?</b> Delay, steering and braking of our car. All values so far are from Schumacher, one recording of 85 s.</li>
+<li><b>Does the fallback understand real scans?</b> Glass, dark surfaces and people’s legs look different from a simulated wall.</li>
+<li><b>Is the monitor calm?</b> It must not call for the fallback while everything is fine. That is why it can also only watch (<code>react: false</code>).</li>
+<li><b>Does the car’s computer keep up?</b> All times here are from the laptop.</li>
+</ul>
+</div>
+</div>
+<h3 class="sub3">The first day at the track</h3>
+<p>Every step has one command. The exact commands are on the page <a href="run.html">Run it</a>.</p>
+<div class="scroll"><div id="d-day"></div></div>
+
+<h3 class="sub3">Until the demo</h3>
+<div class="tw"><table class="stack">
+<thead><tr><th>When</th><th>Goal</th><th>What is still missing</th></tr></thead>
+<tbody>
+<tr><td>Mon 11 January</td><td>Midterm: autotuned against hand-tuned</td><td>results and figures are ready (<a href="#tuner">section 6</a>). If we get the car before: steps 1 to 4 above</td></tr>
+<tr><td>Sun 24 January</td><td>On the car: MPC, 10 laps at 50 to 60 %</td><td>measure, then drive the MPC alone at 50 % and go up in steps of 10 %</td></tr>
+<tr><td>Sun 7 February</td><td>Ready to race on the car</td><td>opponent and boxes at low speed, fallback and monitor on the car, drill for the day before a race</td></tr>
+<tr><td>Sun 14 February</td><td>No more changes in the code</td><td></td></tr>
+<tr><td>Fri 19 February</td><td>Final demo on the car</td><td></td></tr>
+</tbody></table></div>
+</div>
+</section>
+
+<section id="run" class="band alt">
+<div class="wrap">
+<h2>15. How to run it</h2>
+<p>You need the lab’s <code>larace_lab</code> container, branch <code>deniston</code> of the stack, and acados in the stack folder for the MPC. The commands run on the laptop, outside the container, in <code>src/real_car</code>. Everything uses its own ROS domain, so a simulator never talks to a car.</p>
+<div class="grid2">
+<div>
+<h3>Watch a race</h3>
+<pre><code>./rc.sh build        # once, and after every change
+./rc.sh mpc          # MPC alone on lab_ws26, with RViz
+./rc.sh race         # with an opponent, perception and planner</code></pre>
+<h3>The same with two boxes</h3>
+<pre><code>./rc.sh run scenario lab_ws26 5:-0.2 15:-0.2
+./rc.sh race sim_map:='~/ws/data/scenarios/lab_ws26_boxes.yaml'</code></pre>
+<h3>Find parameters</h3>
+<pre><code>./rc.sh tune                      # pure pursuit
+./rc.sh tune autotune_mpc.yaml    # MPC
+./rc.sh tune autotune_ftg.yaml    # fallback</code></pre>
+</div>
+<div>
+<h3>After a change in the code</h3>
+<pre><code>./rc.sh run quick_race            # 60 races, 1 minute
+./rc.sh run quick_race --fail     # the MPC fails again and again
+./rc.sh run quick_race --ftg      # the fallback alone
+./rc.sh test                      # all tests, 20 minutes</code></pre>
+<h3>One bad race, step by step</h3>
+<pre><code>./rc.sh run quick_race --only 13 --watch</code></pre>
+<h3>Before a race, and onto the car</h3>
+<pre><code>./rc.sh night lab_ws26 4          # raceline, tuning, figures
+./rc.sh deploy vettel             # DRY=1 in front: only print</code></pre>
+</div>
+</div>
+<p class="note"><b>Never at the same time:</b> tuner, race test and quick race each use all cores of the laptop. Two at once make the lap times wrong.</p>
+</div>
+</section>
+
+<section id="changes" class="band">
+<div class="wrap">
+<h2>16. What changed where</h2>
+<p>74 files, 6144 lines added and 1026 removed since the merge of Riyaz’s and Shan’s branches of 28 December.</p>
+<div class="grid2 pair">
+<div class="chart"><h3>Most of it is the new package around the controllers</h3><p class="sub">Lines in branch <code>deniston</code></p><div id="c-lines"></div></div>
+<div>
+<h3 style="margin-top:14px">In GitLab</h3>
+<p><b>racinglab_ws26_msd</b>, branch <code>deniston</code>: the whole stack with all changes. Nobody else’s branch was touched.</p>
+<p><b>lamarracing</b>, branch <code>Deniston_Lamar</code>: a copy of the package <code>real_car</code>.</p>
+<p>Riyaz and Shan find every change in their files, with the reason, in <code>CHANGES_deniston.md</code>. They still have to look at them.</p>
+</div>
+</div>
+<div class="tw" style="margin-top:16px"><table class="stack">
+<thead><tr><th>Package</th><th>Whose</th><th>What changed</th><th>More in</th></tr></thead>
+<tbody>
+<tr><td><code>real_car</code></td><td>Deniston</td><td>autotuner, tests, car model, health monitor, recording, reports, tools for the car</td><td><a href="#carmodel">5</a>, <a href="#tuner">6</a>, <a href="#fallback">10</a> to <a href="#tools">12</a></td></tr>
+<tr><td><code>avoidance_planner</code></td><td>Shan</td><td>new path part <code>band.py</code>, opponent and boxes in one plan</td><td><a href="#planner">7</a></td></tr>
+<tr><td><code>obstacle_perception</code></td><td>Shan</td><td>splitting objects, tracks beside us, smoother boxes, NaN poses</td><td><a href="#perception">8</a></td></tr>
+<tr><td><code>controller</code></td><td>Riyaz, Shan</td><td>hand-over and way back, delay, path rules of the MPC, new checks in the fallback</td><td><a href="#mpc">9</a>, <a href="#fallback">10</a></td></tr>
+<tr><td><code>core</code></td><td>lab, Riyaz, Shan</td><td>raceline for real braking, settings of the fallback</td><td><a href="#carmodel">5</a></td></tr>
+<tr><td><code>f1tenth_gym</code>, <code>parameter_handler</code></td><td>lab</td><td>where the LiDAR rays start, no lost parameters</td><td><a href="#problems">13</a></td></tr>
+</tbody></table></div>
+</div>
+</section>
+
+<section id="formulas" class="band alt">
+<div class="wrap">
+<h2>17. Formula sheet</h2>
+<div class="tw"><table class="stack sheet">
+<thead><tr><th>What</th><th>Formula</th><th>Where</th></tr></thead>
+<tbody>
+<tr><td>Point beside the raceline</td><td><math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>&#x1D429;</mi><mo stretchy="false">&#x00028;</mo><mi>s</mi><mo>&#x0002C;</mo><mi>d</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mi>&#x1D42B;</mi><mo stretchy="false">&#x00028;</mo><mi>s</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0002B;</mo><mi>d</mi><mspace width="0.167em" /><mi>&#x1D427;</mi><mo stretchy="false">&#x00028;</mo><mi>s</mi><mo stretchy="false">&#x00029;</mo></mrow></math></td><td>everywhere</td></tr>
+<tr><td>Bicycle model</td><td><math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mover><mi>s</mi><mo>&#x002D9;</mo></mover><mo>&#x0003D;</mo><mfrac><mrow><mi>v</mi><mspace width="0.167em" /><mi>cos</mi><mo stretchy="false">&#x00028;</mo><msub><mi>e</mi><mi>&#x003C8;</mi></msub><mo stretchy="false">&#x00029;</mo></mrow><mrow><mn>1</mn><mo>&#x02212;</mo><mi>&#x003BA;</mi><mi>d</mi></mrow></mfrac><mo>&#x0002C;</mo><mspace width="0.278em" /><mspace width="0.278em" /><mover><mi>d</mi><mo>&#x002D9;</mo></mover><mo>&#x0003D;</mo><mi>v</mi><mspace width="0.167em" /><mi>sin</mi><mo stretchy="false">&#x00028;</mo><msub><mi>e</mi><mi>&#x003C8;</mi></msub><mo stretchy="false">&#x00029;</mo><mo>&#x0002C;</mo><mspace width="0.278em" /><mspace width="0.278em" /><msub><mover><mi>e</mi><mo>&#x002D9;</mo></mover><mi>&#x003C8;</mi></msub><mo>&#x0003D;</mo><mfrac><mrow><mi>v</mi></mrow><mrow><mi>L</mi></mrow></mfrac><mspace width="0.167em" /><mi>tan</mi><mo stretchy="false">&#x00028;</mo><mi>&#x003B4;</mi><mo stretchy="false">&#x00029;</mo><mo>&#x02212;</mo><mi>&#x003BA;</mi><mover><mi>s</mi><mo>&#x002D9;</mo></mover></mrow></math></td><td>MPC</td></tr>
+<tr><td>Circle for a steering angle</td><td><math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>R</mi><mo>&#x0003D;</mo><mfrac><mrow><mi>L</mi></mrow><mrow><mi>tan</mi><mi>&#x003B4;</mi></mrow></mfrac><mo>&#x0002C;</mo><mspace width="1em" /><mtext>curvature</mtext><mo>&#x0003D;</mo><mfrac><mrow><mi>tan</mi><mi>&#x003B4;</mi></mrow><mrow><mi>L</mi></mrow></mfrac></mrow></math></td><td>MPC, fallback, <code>measure</code></td></tr>
+<tr><td>Sideways acceleration</td><td><math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>a</mi><mrow><mi>l</mi><mi>a</mi><mi>t</mi></mrow></msub><mo>&#x0003D;</mo><mfrac><mrow><msup><mi>v</mi><mn>2</mn></msup></mrow><mrow><mi>R</mi></mrow></mfrac><mo>&#x0003D;</mo><mfrac><mrow><msup><mi>v</mi><mn>2</mn></msup></mrow><mrow><mi>L</mi></mrow></mfrac><mspace width="0.167em" /><mi>tan</mi><mo stretchy="false">&#x00028;</mo><mi>&#x003B4;</mi><mo stretchy="false">&#x00029;</mo></mrow></math></td><td>MPC (at most 5 m/s²), raceline, fallback (4)</td></tr>
+<tr><td>Pure pursuit</td><td><math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>&#x02113;</mi><mo>&#x0003D;</mo><mi>q</mi><mo>&#x0002B;</mo><mi>m</mi><mspace width="0.167em" /><mi>v</mi><mo>&#x0002C;</mo><mspace width="1em" /><mi>&#x003B4;</mi><mo>&#x0003D;</mo><mi>arctan</mi><mfrac><mrow><mn>2</mn><mi>L</mi><mspace width="0.167em" /><mi>y</mi></mrow><mrow><msup><mi>&#x02113;</mi><mn>2</mn></msup></mrow></mfrac></mrow></math></td><td><code>pure_pursuit</code></td></tr>
+<tr><td>MPC, cost of a plan</td><td><math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mo>&#x02211;</mo><mi>k</mi></msub><msub><mi>w</mi><mi>d</mi></msub><mo stretchy="false">&#x00028;</mo><mi>d</mi><mo>&#x02212;</mo><msup><mi>d</mi><mrow><mi>r</mi><mi>e</mi><mi>f</mi></mrow></msup><msup><mo stretchy="false">&#x00029;</mo><mn>2</mn></msup><mo>&#x0002B;</mo><msub><mi>w</mi><mi>&#x003C8;</mi></msub><mo stretchy="false">&#x00028;</mo><msub><mi>e</mi><mi>&#x003C8;</mi></msub><mo>&#x02212;</mo><msup><mi>e</mi><mrow><mi>r</mi><mi>e</mi><mi>f</mi></mrow></msup><msup><mo stretchy="false">&#x00029;</mo><mn>2</mn></msup><mo>&#x0002B;</mo><msub><mi>w</mi><mi>v</mi></msub><mo stretchy="false">&#x00028;</mo><mi>v</mi><mo>&#x02212;</mo><msup><mi>v</mi><mrow><mi>r</mi><mi>e</mi><mi>f</mi></mrow></msup><msup><mo stretchy="false">&#x00029;</mo><mn>2</mn></msup><mo>&#x0002B;</mo><msub><mi>w</mi><mi>a</mi></msub><msup><mi>a</mi><mn>2</mn></msup><mo>&#x0002B;</mo><msub><mi>w</mi><mi>&#x003C9;</mi></msub><msup><mi>&#x003C9;</mi><mn>2</mn></msup></mrow></math></td><td>MPC</td></tr>
+<tr><td>Where the car will be</td><td><math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mover accent="true"><mi>x</mi><mo>&#x0005E;</mo></mover><mo stretchy="false">&#x00028;</mo><mi>t</mi><mo>&#x0002B;</mo><mi>&#x003C4;</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mi>x</mi><mo stretchy="false">&#x00028;</mo><mi>t</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0002B;</mo><msubsup><mo>&#x0222B;</mo><mi>t</mi><mrow><mi>t</mi><mo>&#x0002B;</mo><mi>&#x003C4;</mi></mrow></msubsup><mi>f</mi><mo stretchy="false">&#x00028;</mo><mi>x</mi><mo>&#x0002C;</mo><msub><mi>u</mi><mrow><mi>s</mi><mi>e</mi><mi>n</mi><mi>t</mi></mrow></msub><mo stretchy="false">&#x00029;</mo><mspace width="0.167em" /><mi>d</mi><mi>t</mi></mrow></math></td><td>MPC, fallback</td></tr>
+<tr><td>Where we meet the opponent</td><td><math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>s</mi><mrow><mi>m</mi><mi>e</mi><mi>e</mi><mi>t</mi></mrow></msub><mo>&#x0003D;</mo><mi>&#x00394;</mi><mi>s</mi><mspace width="0.167em" /><mfrac><mrow><mi>v</mi></mrow><mrow><mi>v</mi><mo>&#x02212;</mo><msub><mi>v</mi><mrow><mi>o</mi><mi>p</mi><mi>p</mi></mrow></msub></mrow></mfrac></mrow></math></td><td>planner</td></tr>
+<tr><td>Elastic band</td><td><math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mo>&#x02211;</mo><mi>i</mi></msub><msubsup><mi>d</mi><mi>i</mi><mn>2</mn></msubsup><mo>&#x0002B;</mo><msup><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mfrac><mrow><mi>&#x02113;</mi></mrow><mrow><mi>h</mi></mrow></mfrac><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow><mn>6</mn></msup><msub><mo>&#x02211;</mo><mi>i</mi></msub><msup><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><msup><mi>&#x00394;</mi><mn>3</mn></msup><msub><mi>d</mi><mi>i</mi></msub><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow><mn>2</mn></msup><mo>&#x0002C;</mo><mspace width="1em" /><mi>&#x02113;</mi><mo>&#x0003D;</mo><mn>0.3</mn><mtext>&#x000A0;s</mtext><mo>&#x000B7;</mo><mi>v</mi></mrow></math></td><td>planner</td></tr>
+<tr><td>Kalman filter</td><td><math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mover accent="true"><mi>x</mi><mo>&#x0005E;</mo></mover><mo>&#x0003D;</mo><mi>F</mi><mi>x</mi><mo>&#x0002C;</mo><mspace width="0.278em" /><mover accent="true"><mi>P</mi><mo>&#x0005E;</mo></mover><mo>&#x0003D;</mo><mi>F</mi><mi>P</mi><msup><mi>F</mi><mi>T</mi></msup><mo>&#x0002B;</mo><mi>Q</mi><mo>&#x0002C;</mo><mspace width="0.278em" /><mi>K</mi><mo>&#x0003D;</mo><mover accent="true"><mi>P</mi><mo>&#x0005E;</mo></mover><msup><mi>H</mi><mi>T</mi></msup><mo stretchy="false">&#x00028;</mo><mi>H</mi><mover accent="true"><mi>P</mi><mo>&#x0005E;</mo></mover><msup><mi>H</mi><mi>T</mi></msup><mo>&#x0002B;</mo><mi>R</mi><msup><mo stretchy="false">&#x00029;</mo><mrow><mo>&#x02212;</mo><mn>1</mn></mrow></msup><mo>&#x0002C;</mo><mspace width="0.278em" /><mi>x</mi><mo>&#x0003D;</mo><mover accent="true"><mi>x</mi><mo>&#x0005E;</mo></mover><mo>&#x0002B;</mo><mi>K</mi><mo stretchy="false">&#x00028;</mo><mi>z</mi><mo>&#x02212;</mo><mi>H</mi><mover accent="true"><mi>x</mi><mo>&#x0005E;</mo></mover><mo stretchy="false">&#x00029;</mo></mrow></math></td><td>tracker</td></tr>
+<tr><td>Can the fallback still stop?</td><td><math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>v</mi><mrow><mi>s</mi><mi>t</mi><mi>o</mi><mi>p</mi></mrow></msub><mo>&#x0003D;</mo><msqrt><mrow><mn>2</mn><mspace width="0.167em" /><msub><mi>a</mi><mrow><mi>b</mi><mi>r</mi><mi>a</mi><mi>k</mi><mi>e</mi></mrow></msub><mspace width="0.167em" /><mo stretchy="false">&#x00028;</mo><mtext>free</mtext><mo>&#x02212;</mo><mtext>stop</mtext><mo stretchy="false">&#x00029;</mo></mrow></msqrt></mrow></math></td><td>fallback</td></tr>
+<tr><td>Do the tyres hold?</td><td><math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>v</mi><mrow><mi>t</mi><mi>u</mi><mi>r</mi><mi>n</mi></mrow></msub><mo>&#x0003D;</mo><msqrt><mrow><mfrac><mrow><msub><mi>a</mi><mrow><mi>l</mi><mi>a</mi><mi>t</mi></mrow></msub><mspace width="0.167em" /><mi>L</mi></mrow><mrow><mrow><mo stretchy="true" fence="true" form="prefix">&#x0007C;</mo><mi>tan</mi><mi>&#x003B4;</mi><mo stretchy="true" fence="true" form="postfix">&#x0007C;</mo></mrow></mrow></mfrac></mrow></msqrt></mrow></math></td><td>fallback</td></tr>
+<tr><td>Free way that an arc needs</td><td><math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mtext>need</mtext><mo>&#x0003D;</mo><mtext>stop</mtext><mo>&#x0002B;</mo><mi>v</mi><mspace width="0.167em" /><msub><mi>t</mi><mrow><mi>t</mi><mi>u</mi><mi>r</mi><mi>n</mi></mrow></msub><mo>&#x0002B;</mo><mfrac><mrow><msup><mi>v</mi><mn>2</mn></msup></mrow><mrow><mn>2</mn><msub><mi>a</mi><mrow><mi>b</mi><mi>r</mi><mi>a</mi><mi>k</mi><mi>e</mi></mrow></msub></mrow></mfrac></mrow></math></td><td>fallback</td></tr>
+<tr><td>Does the pose fit?</td><td><math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mtext>fit</mtext><mo>&#x0003D;</mo><mfrac><mrow><mtext>beams&#x000A0;that&#x000A0;end&#x000A0;within&#x000A0;0.2&#x000A0;m&#x000A0;of&#x000A0;a&#x000A0;wall</mtext></mrow><mrow><mtext>all&#x000A0;beams</mtext></mrow></mfrac></mrow></math></td><td>health monitor</td></tr>
+<tr><td>Score of a trial</td><td><math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>J</mi><mo>&#x0003D;</mo><msub><mover><mi>t</mi><mo stretchy="true">&#x000AF;</mo></mover><mrow><mi>l</mi><mi>a</mi><mi>p</mi></mrow></msub><mo>&#x0002B;</mo><mi>&#x003BB;</mi><msub><mi>&#x003C3;</mi><mrow><mi>l</mi><mi>a</mi><mi>p</mi></mrow></msub><mo>&#x0002B;</mo><msub><mi>w</mi><mi>d</mi></msub><mspace width="0.167em" /><mo>max</mo><mrow><mo stretchy="true" fence="true" form="prefix">&#x0007C;</mo><mi>d</mi><mo stretchy="true" fence="true" form="postfix">&#x0007C;</mo></mrow><mo>&#x0002B;</mo><msub><mi>w</mi><mi>s</mi></msub><mspace width="0.167em" /><mover><mrow><mrow><mo stretchy="true" fence="true" form="prefix">&#x0007C;</mo><mover><mi>&#x003B4;</mi><mo>&#x002D9;</mo></mover><mo stretchy="true" fence="true" form="postfix">&#x0007C;</mo></mrow></mrow><mo accent="true">&#x02015;</mo></mover></mrow></math></td><td>autotuner</td></tr>
+<tr><td>Next trial (TPE)</td><td><math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>x</mi><mrow><mi>n</mi><mi>e</mi><mi>x</mi><mi>t</mi></mrow></msub><mo>&#x0003D;</mo><munder><mrow><mrow><mi mathvariant="normal">a</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">g</mi><mspace width="0.167em" /><mi mathvariant="normal">m</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">x</mi></mrow></mrow><mrow><mi>x</mi></mrow></munder><mspace width="0.278em" /><mfrac><mrow><mi>&#x02113;</mi><mo stretchy="false">&#x00028;</mo><mi>x</mi><mo stretchy="false">&#x00029;</mo></mrow><mrow><mi>g</mi><mo stretchy="false">&#x00028;</mo><mi>x</mi><mo stretchy="false">&#x00029;</mo></mrow></mfrac></mrow></math></td><td>autotuner</td></tr>
+<tr><td>Importance of a parameter (fANOVA)</td><td><math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mtext>share</mtext><mi>i</mi></msub><mo>&#x0003D;</mo><mfrac><mrow><mrow><mi mathvariant="normal">V</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">r</mi></mrow><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mi>&#x00045;</mi><mo stretchy="false">[</mo><mi>J</mi><mspace width="0.167em" /><mo stretchy="false">&#x0007C;</mo><mspace width="0.167em" /><msub><mi>x</mi><mi>i</mi></msub><mo stretchy="false">]</mo><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow></mrow><mrow><mrow><mi mathvariant="normal">V</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">r</mi></mrow><mo stretchy="false">&#x00028;</mo><mi>J</mi><mo stretchy="false">&#x00029;</mo></mrow></mfrac></mrow></math></td><td><code>plot_study</code></td></tr>
+<tr><td>How well a simulated car fits</td><td><math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msup><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mfrac><mrow><mrow><mi mathvariant="normal">r</mi><mi mathvariant="normal">m</mi><mi mathvariant="normal">s</mi></mrow><mo stretchy="false">&#x00028;</mo><msub><mi>v</mi><mrow><mi>s</mi><mi>i</mi><mi>m</mi></mrow></msub><mo>&#x02212;</mo><mi>v</mi><mo stretchy="false">&#x00029;</mo></mrow><mrow><msub><mi>&#x003C3;</mi><mi>v</mi></msub></mrow></mfrac><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow><mn>2</mn></msup><mo>&#x0002B;</mo><msup><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mfrac><mrow><mrow><mi mathvariant="normal">r</mi><mi mathvariant="normal">m</mi><mi mathvariant="normal">s</mi></mrow><mo stretchy="false">&#x00028;</mo><msub><mover><mi>&#x003C8;</mi><mo>&#x002D9;</mo></mover><mrow><mi>s</mi><mi>i</mi><mi>m</mi></mrow></msub><mo>&#x02212;</mo><mover><mi>&#x003C8;</mi><mo>&#x002D9;</mo></mover><mo stretchy="false">&#x00029;</mo></mrow><mrow><msub><mi>&#x003C3;</mi><mrow><mover><mi>&#x003C8;</mi><mo>&#x002D9;</mo></mover></mrow></msub></mrow></mfrac><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow><mn>2</mn></msup></mrow></math></td><td><code>fit_car</code></td></tr>
+</tbody></table></div>
+<p style="margin-top:14px">ℓ has three meanings, as in the books: look-ahead distance (pure pursuit), bend length (elastic band) and density of the good trials (TPE).</p>
+
+<h3 class="sub3">How this report was made</h3>
+<p>All numbers and curves come from result files, by script. For this report all 2340 quick races were driven again with the final code. The scripts are on the laptop in <code>02_RacingLab/cache/larace_lab/data/report</code>: <code>campaign.py</code> drives the races, <code>export.py</code> reads the studies and recordings, <code>make_data.py</code> writes the data of the charts, <code>make_media.py</code> the videos, <code>build_page.py</code> this page. The videos show the simulator.</p>
+<p>The code, the tests and this report were made with the help of an AI assistant (Claude).</p>
+</div>
+</section>
+</main>
+
+<footer class="band"><div class="wrap">
+<p>LamaRRacing · Uni Bonn Racing Lab, winter term 2026/27. State of 31 December 2026. All results are from the simulator, nothing has been tested on the real car yet.</p>
+</div></footer>
+<script src="data/report-data.js"></script>
+<script src="assets/site.js"></script>
+<script src="assets/report.js"></script>
+</body>
+</html>

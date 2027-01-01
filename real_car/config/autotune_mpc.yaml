@@ -1,0 +1,49 @@
+# Autotuner for the kinematic MPC, SIM ONLY.   ./rc.sh tune autotune_mpc.yaml
+node: /controller            # node whose parameters are tuned
+sims: 6                      # simulators in parallel, started by the autotuner (no RViz), on domains 43, 44, ...
+                             # Too slow (warning in the output)? Use fewer.
+launch: real_car sim_headless_launch.xml map_name:=lab_ws26 car:=true
+
+trials: 60                   # trial 0 = the values in controller.yaml, so there is always a baseline
+start: []                    # trials 1, 2, ... = these files
+by_hand: 0                   # this trial was tuned by hand: the reference in the final check and the figures
+sampler: tpe                 # tpe = Bayesian optimisation (Optuna), random = random search
+runs: 6                      # runs per trial, each in another world (see below). The first failure ends the trial
+laps: 2                      # timed laps per run
+run_up: 4.0                  # [m] start this far before the line (flying start, the run-up is not timed)
+give_up: 1.3                 # end a run early after a lap slower than give_up * best J
+
+# score J [s] = mean lap time + lambda_spread * std of the lap times + w_max_d * max |d| + w_steer * steer rate
+lambda_spread: 1.0
+w_max_d: 1.0                 # [s/m]  0.1 m further from the raceline costs as much as 0.1 s per lap
+w_steer: 0.2                 # [s/(rad/s)]  punishes nervous steering
+# failed run (off track, stuck, no lap in time, fallback): J = crash_time + crash_penalty * (1 - progress)
+crash_time: 60.0
+crash_penalty: 60.0
+lap_timeout: 30.0            # [s]
+stuck_time: 3.0              # [s] car moved less than 0.5 m in this time (hit a wall)
+
+# at the end: the best trials again, next to the values tuned by hand, in worlds they have not seen
+check_best: 5                # how many of the best trials. If all of them fail somewhere: the next 5, and once more
+check_runs: 10               # runs for each of them. 5 are too few: values that fail once in 10 runs look fine
+check_laps: 2                # laps per run
+
+results: ~/ws/data/autotune/mpc     # -> mpc_<date>.db/.csv/_best.yaml  (host: 02_RacingLab/cache/larace_lab/data)
+seed: 1                      # of the worlds
+
+world: worlds.yaml           # every run has another car and other noise, see there
+
+only_here:                   # set in the simulator, but not written to the result
+  kinematic_mpc.max_solve_ms: 200.0              # a short hiccup of this computer is not a failure of the parameters
+
+space:                       # [low, high] = tuned, [low, high, log] = tuned on a log scale, one number = fixed
+  kinematic_mpc.w_d: [1.0, 50.0, log]        # hold the raceline sideways
+  kinematic_mpc.w_psi: [0.5, 20.0, log]      # keep the heading along the line
+  kinematic_mpc.w_v: [0.1, 10.0, log]        # follow the raceline speed
+  kinematic_mpc.w_a: [0.01, 2.0, log]        # gentler speed changes
+  kinematic_mpc.w_omega: [0.05, 5.0, log]    # smoother, slower steering
+  kinematic_mpc.margin: [0.1, 0.3]           # [m] car centre to wall
+  kinematic_mpc.delay: [0.0, 0.2]            # [s] plan from where the car will be then
+  kinematic_mpc.delay_steps: [1, 3]          # not 0: step 0 is the current state, the car would never start
+  kinematic_mpc.speed_scale: 1.0             # with the 2 m/s cap slower is never better
+  kinematic_mpc.v_max: 2.0                   # speed cap of the lab, do not raise

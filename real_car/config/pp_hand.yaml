@@ -1,0 +1,9 @@
+# Pure pursuit tuned by hand in the SIMULATOR (2026-12-31, avz2/min_curve_b4, ten cars from worlds.yaml): lookahead of
+# pp.yaml, speed_scale raised in steps of 0.1. 1.1 = 8.28 s per lap, 10 of 10 runs fine. 1.2 = 2 of 10 runs hit a wall.
+# Reference for the autotuner. Not for the car: there is no speed cap in it (v_max 10).
+/pure_pursuit:
+  ros__parameters:
+    speed_scale: 1.1
+    l1_m: 0.3
+    l1_q: 0.6
+    v_max: 10.0

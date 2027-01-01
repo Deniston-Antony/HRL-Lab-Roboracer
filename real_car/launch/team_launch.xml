@@ -1,0 +1,111 @@
+<?xml version="1.0"?>
+<!-- LamaRRacing: the whole stack with one command, on the car and in the simulator.
+
+     Car (inside the car's container, map and car from lab select_map / select_car):
+        ros2 launch real_car team_launch.xml                             MPC alone on the track
+        ros2 launch real_car team_launch.xml race:=true                  with opponent and obstacles
+        ros2 launch real_car team_launch.xml controller:=none            teleop, checks and measurements only
+     Laptop (RViz opens):  the same with sim:=true, or ./rc.sh sim | mpc | race
+        controller:=kinematic_mpc | ftg | pure_pursuit | none
+
+     Settings that differ between the car and the simulator are in config/car.yaml and config/sim.yaml.
+     Speed: ros2 run real_car speed 50 (percent), see speed.py. -->
+<launch>
+    <arg name="racecar_version" default="$(env LAB_CAR_VERSION vettel)" />
+    <arg name="map_name" default="$(env LAB_CURRENT_MAP lab_ws26)" />
+    <arg name="sim" default="$(env LAB_SIM_MODE false)" />
+    <arg name="raceline" default="min_curve" description="core/maps/MAP/plans/NAME.csv" />
+    <arg name="controller" default="kinematic_mpc" description="kinematic_mpc, ftg, pure_pursuit (real_car) or none" />
+    <arg name="race" default="false" description="Obstacles: perception, tracker and overtaking planner" />
+    <arg name="monitor" default="true" description="health_monitor: topics, localization, dead controller" />
+    <arg name="record" default="false" description="Standard recording to ~/ws/data/bags" />
+    <arg name="sim_map" default="$(find-pkg-share core)/maps/$(var map_name)/$(var map_name).yaml"
+         description="Simulator only: map with boxes (ros2 run real_car scenario)" />
+    <!-- used by sim_headless_launch.xml -->
+    <arg name="base" default="true" description="false: the simulator is started by somebody else" />
+    <arg name="faults" default="false" description="Controller whose main part can be broken (failure_test)" />
+
+    <let name="settings" value="$(find-pkg-share real_car)/config/sim.yaml" if="$(var sim)" />
+    <let name="settings" value="$(find-pkg-share real_car)/config/car.yaml" unless="$(var sim)" />
+
+    <!-- Our matrices are tiny. Without this numpy wakes a thread on every core for each of them:
+         the tracker alone needed 90 % of a core, and the loops became irregular -->
+    <set_env name="OPENBLAS_NUM_THREADS" value="1" />
+
+    <!-- acados for the MPC: it lies in the stack folder with the python packages it needs (rc.sh puts them there),
+         so nothing has to be installed on the car and nobody has to source acados/env.sh -->
+    <let name="acados" value="$(env LAB_ROOT '')/acados" />
+    <set_env name="ACADOS_SOURCE_DIR" value="$(var acados)" />
+    <set_env name="LD_LIBRARY_PATH" value="$(env LD_LIBRARY_PATH ''):$(var acados)/lib" />
+    <set_env name="PYTHONPATH" value="$(env PYTHONPATH ''):$(var acados)/interfaces/acados_template:$(var acados)/python" />
+
+    <group if="$(var base)">
+        <!-- car: VESC, LiDAR, IMU, joystick, mux -->
+        <include unless="$(var sim)" file="$(find-pkg-share core)/launch/subsystems/base_system_launch.xml">
+            <arg name="racecar_version" value="$(var racecar_version)" />
+            <arg name="map_name" value="$(var map_name)" />
+            <arg name="sim" value="false" />
+        </include>
+        <include if="$(var sim)" file="$(find-pkg-share f1tenth_gym_ros)/launch/gym_bridge_launch.py">
+            <arg name="map_yaml_path" value="$(eval '__import__(\'os\').path.expanduser(\'$(var sim_map)\')')" />    <!-- "~" -->
+            <arg name="acc_control" value="false" />
+        </include>
+    </group>
+
+    <!-- /car_state/*: EKF + Cartographer on the car, true pose + noise in the simulator -->
+    <include file="$(find-pkg-share state_estimation)/launch/state_estimation_launch.xml">
+        <arg name="sim" value="$(var sim)" />
+        <arg name="racecar_version" value="$(var racecar_version)" />
+        <arg name="map_name" value="$(var map_name)" />
+    </include>
+
+    <!-- raceline -> /global_waypoints -->
+    <include file="$(find-pkg-share raceline_publisher)/launch/raceline_publisher_launch.xml">
+        <arg name="racecar_version" value="$(var racecar_version)" />
+        <arg name="map_name" value="$(var map_name)" />
+        <arg name="raceline_name" value="$(var raceline)" />
+    </include>
+
+    <!-- state machine: deadman RB, emergency stop, /controller/cmd -->
+    <include file="$(find-pkg-share state_machine)/launch/state_machine_launch.xml">
+        <arg name="racecar_version" value="$(var racecar_version)" />
+        <arg name="sim" value="$(var sim)" />
+        <arg name="race_state_init" value="time_trials" />
+    </include>
+
+    <group if="$(var race)">
+        <include file="$(find-pkg-share obstacle_perception)/launch/perception_launch.xml">
+            <arg name="sim" value="$(var sim)" />
+            <arg name="map_name" value="$(var map_name)" />
+        </include>
+        <node pkg="avoidance_planner" exec="planner" name="avoidance_planner" output="screen">
+            <param from="$(find-pkg-share avoidance_planner)/config/planner.yaml" />
+            <param from="$(var settings)" />
+        </node>
+    </group>
+
+    <!-- controller: pure_pursuit is our own node, everything else runs in the stack's controller node -->
+    <let name="stack_controller" value="$(eval '\'$(var controller)\' not in (\'pure_pursuit\', \'none\')')" />
+    <let name="ctrl_pkg" value="controller" unless="$(var faults)" />
+    <let name="ctrl_exec" value="controller" unless="$(var faults)" />
+    <let name="ctrl_pkg" value="real_car" if="$(var faults)" />
+    <let name="ctrl_exec" value="faulty_controller" if="$(var faults)" />
+    <node if="$(var stack_controller)" pkg="$(var ctrl_pkg)" exec="$(var ctrl_exec)" name="controller" output="screen">
+        <!-- files first: ROS ignores single values that a file sets too, if any single value stands before the file -->
+        <param from="$(find-pkg-share core)/config/$(var racecar_version)/controller.yaml" />
+        <param from="$(var settings)" />
+        <param name="racecar_version" value="$(var racecar_version)" />
+        <param name="controller" value="$(var controller)" />
+        <param name="debug" value="false" />
+    </node>
+    <node if="$(eval '\'$(var controller)\' == \'pure_pursuit\'')" pkg="real_car" exec="pure_pursuit" name="pure_pursuit" output="screen">
+        <param from="$(find-pkg-share real_car)/config/pp.yaml" />
+    </node>
+
+    <node if="$(var monitor)" pkg="real_car" exec="health_monitor" name="health_monitor" output="screen">
+        <param from="$(var settings)" />
+        <param name="map_name" value="$(var map_name)" />
+        <param name="race" value="$(var race)" />
+    </node>
+    <node if="$(var record)" pkg="real_car" exec="record" name="record" output="screen" />
+</launch>

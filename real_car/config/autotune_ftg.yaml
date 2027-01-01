@@ -1,0 +1,50 @@
+# Autotuner for the fallback (Follow-the-Gap), SIM ONLY.   ./rc.sh tune autotune_ftg.yaml
+node: /controller            # node whose parameters are tuned
+sims: 6                      # simulators in parallel, started by the autotuner (no RViz), on domains 43, 44, ...
+                             # Too slow (warning in the output)? Use fewer.
+launch: real_car sim_headless_launch.xml map_name:=lab_ws26 controller:=ftg car:=true
+boxes: [[5.0, -0.2], [13.0, 0.25]]     # [s, d] on the raceline [m], 0.3 m big. On an empty track all values look alike
+
+trials: 60                   # trial 0 = the values in controller.yaml, so there is always a baseline
+start: []                    # trials 1, 2, ... = these files
+by_hand: 0                   # this trial was tuned by hand: the reference in the final check and the figures
+sampler: tpe                 # tpe = Bayesian optimisation (Optuna), random = random search
+runs: 6                      # runs per trial, each in another world (see below). The first failure ends the trial
+laps: 2                      # timed laps per run
+run_up: 4.0                  # [m] start this far before the line (flying start, the run-up is not timed)
+give_up: 1.6                 # end a run early after a lap slower than give_up * best J (the slow runs take 1.3 * J)
+
+# score J [s] = mean lap time + lambda_spread * std of the lap times + w_max_d * max |d| + w_steer * steer rate
+lambda_spread: 1.0
+w_max_d: 0.0                 # FTG does not know the raceline
+w_steer: 1.0                 # [s/(rad/s)]  punishes nervous steering: FTG reacts to every scan
+# failed run (off track, stuck, no lap in time, fallback): J = crash_time + crash_penalty * (1 - progress)
+crash_time: 60.0
+crash_penalty: 60.0
+lap_timeout: 45.0            # [s]
+stuck_time: 10.0             # [s] car moved less than 0.5 m in this time (hit a wall). Backing up in front of a box takes about 5 s
+
+# at the end: the best trials again, next to the values tuned by hand, in worlds they have not seen
+check_best: 5                # how many of the best trials. If all of them fail somewhere: the next 5, and once more
+check_runs: 10               # runs for each of them. 5 are too few: values that fail once in 10 runs look fine
+check_laps: 2                # laps per run
+
+results: ~/ws/data/autotune/ftg     # -> ftg_<date>.db/.csv/_best.yaml  (host: 02_RacingLab/cache/larace_lab/data)
+seed: 1                      # of the worlds
+
+world: worlds.yaml           # every run has another car and other noise, see there
+world_too:                   # ... and another speed: as the fallback it drives slowly, alone up to 2 m/s
+  /controller.ftg.max_speed: [0.7, 2.0]    # tuned at 2 m/s only, the winner failed in 25 of 60 races at 1 m/s
+
+space:                       # [low, high] = tuned, [low, high, log] = tuned on a log scale, one number = fixed
+                             # max_steer and wheelbase are measured on the car, not tuned (config/sim.yaml, car.yaml)
+  ftg.car_width: 0.45                        # [m] car + margin. Not tuned: the real car is wider than the simulated one
+  ftg.gap_threshold: [0.8, 2.0]              # [m] a beam this far is free, at standstill ...
+  ftg.gap_speed_gain: [0.0, 0.8]             # [s] ... plus this times the speed
+  ftg.max_target_deg: [60.0, 90.0]           # [deg] aim only within this angle of straight ahead
+  ftg.deepest_weight: [0.0, 1.0]             # aim: 0 = middle of the gap, 1 = deepest beam
+  ftg.forward_weight: [0.0, 3.0]             # prefer gaps ahead
+  ftg.max_lookahead: [0.8, 2.5]              # [m]
+  ftg.steer_smoothing: [0.0, 0.8]            # share of the old steering command
+  ftg.turn_time: [0.1, 0.6]                  # [s] how early it dodges
+  ftg.a_lat: [2.0, 6.0]                      # [m/s^2] corner speed

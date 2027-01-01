@@ -1,0 +1,24 @@
+# Settings only for the real car (team_launch.xml). They win over controller.yaml and planner.yaml of the stack.
+# WIDTH: measure the car with everything that sticks out. The values with "width" are for 0.30 m (simulator: 0.20 m)
+/controller:
+  ros__parameters:
+    kinematic_mpc:
+      speed_scale: 0.5      # first laps at half speed. Then: ros2 run real_car speed 60, 70, ...
+      delay: 0.1            # [s] until the car reacts (fit_car + 0.03). The MPC plans from where the car will be then
+      delta_max: 0.5        # [rad] largest command. 0.5 gave 0.42 rad on Schumacher, 0.4 only 0.33
+      max_solve_ms: 15.0    # [ms] the MPC gives up when three solves in a row take longer
+      trail_gap: 1.5        # [m] stay this far behind obstacles: from closer the car can't drive around them
+      margin: 0.25          # [m] to the walls: half the width + 0.10
+      obs_gap: 0.25         # [m] to obstacles: half the width + 0.10
+      path_gap: 0.18        # [m] ... on the planner's path: half the width + 0.03
+    ftg:
+      max_speed: 0.7        # [m/s] the fallback only brings the car on, slowly
+      max_steer: 0.5        # [rad] like delta_max
+      wheelbase: 0.37       # [m] as if the car were that long, because it turns less than commanded (fit_car prints it)
+/avoidance_planner:
+  ros__parameters:
+    car_width: 0.30         # [m] width. The opponent: car_width in detector_car.yaml of obstacle_perception
+/health_monitor:
+  ros__parameters:
+    react: true             # false: only watch
+    min_fit: 0.6            # share of LiDAR beams that must end on a wall of the map

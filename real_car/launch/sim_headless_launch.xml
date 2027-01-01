@@ -1,0 +1,50 @@
+<?xml version="1.0"?>
+<!-- Simulator WITHOUT RViz + team_launch.xml, for the autotuner and the tests. They start several of these at
+     once, each on its own ROS_DOMAIN_ID, so they don't see each other.
+     To watch the car drive use ./rc.sh sim, mpc or race instead. -->
+<launch>
+    <arg name="map_name" default="$(env LAB_CURRENT_MAP lab_ws26)" />
+    <arg name="racecar_version" default="$(env LAB_CAR_VERSION vettel)" />
+    <arg name="raceline" default="min_curve" />
+    <arg name="controller" default="kinematic_mpc" description="kinematic_mpc, ftg or pure_pursuit" />
+    <arg name="car" default="false" description="Delay, limits and LiDAR rate of the real car between simulator and stack (car_model)" />
+    <arg name="race" default="false" description="Second car + perception and overtaking planner (race_test)" />
+    <arg name="faults" default="false" description="Controller whose main part can be broken (failure_test)" />
+    <arg name="monitor" default="$(var faults)" />
+    <arg name="sim_map" default="$(find-pkg-share core)/maps/$(var map_name)/$(var map_name).yaml"
+         description="Map of the simulator only, e.g. with boxes" />
+
+    <set_env name="OPENBLAS_NUM_THREADS" value="1" />      <!-- see team_launch.xml -->
+    <let name="num_agent" value="1" unless="$(var race)" />
+    <let name="num_agent" value="2" if="$(var race)" />
+    <let name="drive_topic" value="/drive" unless="$(var car)" />
+    <let name="drive_topic" value="/sim/drive" if="$(var car)" />
+    <let name="scan_topic" value="/scan" unless="$(var car)" />
+    <let name="scan_topic" value="/sim/scan" if="$(var car)" />
+
+    <!-- same simulator and settings as the stack -->
+    <node pkg="f1tenth_gym_ros" exec="gym_bridge" name="bridge">
+        <param from="$(find-pkg-share core)/config/SIM/sim.yaml" />
+        <param name="map_path" value="$(eval '__import__(\'os\').path.expanduser(\'$(var sim_map)\')')" />    <!-- "~" -->
+        <param name="sim_params" value="$(find-pkg-share core)/config/SIM/sim_params.yaml" />
+        <param name="acceleration_control" value="false" />
+        <param name="num_agent" value="$(var num_agent)" />
+        <param name="ego_drive_topic" value="$(var drive_topic)" />
+        <param name="ego_scan_topic" value="$(var scan_topic)" />
+    </node>
+    <node if="$(var car)" pkg="real_car" exec="car_model" name="car_model">
+        <param from="$(find-pkg-share real_car)/config/car_model.yaml" />
+    </node>
+
+    <include file="$(find-pkg-share real_car)/launch/team_launch.xml">
+        <arg name="base" value="false" />
+        <arg name="sim" value="true" />
+        <arg name="map_name" value="$(var map_name)" />
+        <arg name="racecar_version" value="$(var racecar_version)" />
+        <arg name="raceline" value="$(var raceline)" />
+        <arg name="controller" value="$(var controller)" />
+        <arg name="race" value="$(var race)" />
+        <arg name="faults" value="$(var faults)" />
+        <arg name="monitor" value="$(var monitor)" />
+    </include>
+</launch>

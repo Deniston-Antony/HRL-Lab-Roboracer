@@ -1,0 +1,13 @@
+# The car is not the simulator, and nobody knows exactly how it differs. So every run of the autotuner and every race
+# of quick_race draws its own car and its own localization noise from these ranges: [low, high].
+# They lie around the measured car (car_model.yaml). After fit_car with our own car: its value -30 % ... +30 %.
+/car_model.delay: [0.04, 0.12]                 # [s] command -> reaction, with the delay of the localization
+/car_model.steer_rate: [1.3, 2.6]              # [rad/s] servo
+/car_model.steer_gain: [0.78, 1.0]             # servo calibration and tyres. 1 = simulator
+/car_model.steer_offset: [-0.025, 0.02]        # [rad]
+/car_model.speed_gain: [0.97, 1.05]
+/car_model.accel: [0.8, 3.0]                   # [m/s^2]
+/car_model.brake: [3.0, 6.0]                   # [m/s^2]
+/carstate_node.pos_noise_std: [0.005, 0.03]    # [m] localization
+/carstate_node.yaw_noise_std: [0.004, 0.015]   # [rad]
+/carstate_node.vel_noise_std: [0.02, 0.1]      # [m/s]

@@ -1,0 +1,16 @@
+# Settings only for the simulator (team_launch.xml). They win over controller.yaml of the stack.
+/controller:
+  ros__parameters:
+    kinematic_mpc:
+      speed_scale: 1.0
+      delay: 0.1            # [s] until the car reacts. The MPC plans from where the car will be then
+      delta_max: 0.5        # [rad] largest command. 0.5 gave 0.42 rad on Schumacher, 0.4 only 0.33
+      trail_gap: 1.5        # [m] stay this far behind obstacles: from closer the car can't drive around them
+    ftg:
+      max_speed: 0.7        # [m/s] the fallback only brings the car on. The slower, the safer
+      max_steer: 0.5        # [rad] like delta_max
+      wheelbase: 0.37       # [m] as if the car were that long, because it turns less than commanded (fit_car prints it)
+/health_monitor:
+  ros__parameters:
+    react: true
+    min_fit: 0.6

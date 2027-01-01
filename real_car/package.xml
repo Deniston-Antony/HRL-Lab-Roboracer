@@ -1,0 +1,41 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>real_car</name>
+  <version>0.1.0</version>
+  <description>LamaRRacing: launch files, autotuner, evaluation, failure and race tests, tools for the real car</description>
+  <maintainer email="Deniston_Antony@users.noreply.gitlab.igg.uni-bonn.de">Deniston Antony</maintainer>
+  <license>MIT</license>
+
+  <!-- not in rosdep: optuna (autotuner), rc.sh installs it with pip; f110_gym and numba (quick_race, fit_car) are in the container. vesc_msgs is only needed for the battery check -->
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>rosbag2_py</exec_depend>
+  <exec_depend>rosidl_runtime_py</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
+  <exec_depend>ackermann_msgs</exec_depend>
+  <exec_depend>diagnostic_msgs</exec_depend>
+  <exec_depend>f110_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>rcl_interfaces</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>vesc_msgs</exec_depend>
+  <exec_depend>python3-matplotlib</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-pil</exec_depend>
+  <exec_depend>python3-scipy</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>core</exec_depend>
+  <exec_depend>controller</exec_depend>
+  <exec_depend>state_estimation</exec_depend>
+  <exec_depend>state_machine</exec_depend>
+  <exec_depend>raceline_publisher</exec_depend>
+  <exec_depend>obstacle_perception</exec_depend>
+  <exec_depend>avoidance_planner</exec_depend>
+  <exec_depend>global_planner</exec_depend>
+  <exec_depend>f1tenth_gym_ros</exec_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
